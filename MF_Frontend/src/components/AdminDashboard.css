@@ -1,0 +1,337 @@
+.admin-portal-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  width: 100vw;
+  height: 100vh;
+  background: #fdfbf7;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: #2c221e;
+}
+
+.portal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 32px;
+  background: #fff;
+  border-bottom: 1px solid #e6dfd5;
+  flex-shrink: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.brand-header-info {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.official-logo-mark {
+  width: 42px;
+  height: 42px;
+  background: #3b2716;
+  color: #d4af37;
+  font-family: serif;
+  font-weight: 700;
+  font-size: 16px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+  flex-shrink: 0;
+}
+
+.brand-header-info h2 {
+  margin: 0;
+  font-size: 20px;
+  font-family: serif;
+  color: #3b2716;
+  letter-spacing: 0.5px;
+}
+
+.brand-header-info p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #7a6e62;
+}
+
+.storefront-back-btn {
+  padding: 8px 18px;
+  background: #3b2716;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  font-size: 13px;
+  cursor: pointer;
+  font-weight: 500;
+  transition: background 0.2s;
+}
+
+.storefront-back-btn:hover {
+  background: #543a22;
+}
+
+.portal-grid {
+  display: grid;
+  grid-template-columns: 420px 1fr;
+  flex: 1;
+  width: 100vw;
+  height: calc(100vh - 75px);
+  overflow: hidden;
+}
+
+.portal-column {
+  padding: 24px;
+  overflow-y: auto;
+  box-sizing: border-box;
+  height: 100%;
+}
+
+.upload-section {
+  background: #f7f4ee;
+  border-right: 1px solid #e6dfd5;
+}
+
+.upload-section h3,
+.inventory-section h3 {
+  margin-top: 0;
+  font-size: 16px;
+  color: #3b2716;
+  margin-bottom: 16px;
+}
+
+.original-admin-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.original-admin-form label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #594a3c;
+  margin-top: 4px;
+}
+
+.original-admin-form input,
+.original-admin-form select,
+.original-admin-form textarea {
+  padding: 10px 12px;
+  background: #fff;
+  border: 1px solid #d4ccc0;
+  border-radius: 6px;
+  font-size: 13px;
+  color: #2c221e;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.original-admin-form textarea {
+  resize: vertical;
+  min-height: 70px;
+}
+
+.multi-upload-container {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: #fff;
+  padding: 10px;
+  border: 1px dashed #c2b5a3;
+  border-radius: 6px;
+}
+
+.admin-previews-grid {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.admin-thumb-box {
+  position: relative;
+  width: 60px;
+  height: 60px;
+}
+
+.admin-thumb-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 4px;
+  border: 1px solid #d4ccc0;
+}
+
+.cover-badge {
+  position: absolute;
+  bottom: 2px;
+  left: 2px;
+  background: #3b2716;
+  color: #d4af37;
+  font-size: 7px;
+  padding: 1px 3px;
+  border-radius: 2px;
+}
+
+.admin-thumb-box button {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  background: #b91c1c;
+  color: #fff;
+  border: none;
+  border-radius: 50%;
+  width: 18px;
+  height: 18px;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.form-action-buttons {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.upload-submit-btn {
+  flex: 1;
+  padding: 11px;
+  background: #3b2716;
+  color: #fff;
+  font-weight: 600;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.upload-submit-btn:hover {
+  background: #543a22;
+}
+
+.cancel-edit-btn {
+  padding: 11px 16px;
+  background: #e5e7eb;
+  color: #374151;
+  font-weight: 600;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.cancel-edit-btn:hover {
+  background: #d1d5db;
+}
+
+.inventory-header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.refresh-btn {
+  padding: 6px 12px;
+  background: #eef2f6;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.refresh-btn:hover {
+  background: #e2e8f0;
+}
+
+.inventory-table-wrapper {
+  background: #fff;
+  border: 1px solid #e6dfd5;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.inventory-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 13px;
+}
+
+.inventory-table th {
+  background: #f7f4ee;
+  padding: 12px;
+  font-weight: 600;
+  color: #4a3828;
+  border-bottom: 1px solid #e6dfd5;
+}
+
+.inventory-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid #f1ece4;
+  vertical-align: middle;
+}
+
+.table-thumbnails-cluster {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  max-width: 140px;
+}
+
+.table-thumb {
+  width: 42px;
+  height: 42px;
+  object-fit: cover;
+  border-radius: 4px;
+  border: 1px solid #e6dfd5;
+}
+
+.empty-inventory {
+  text-align: center;
+  color: #8c7a6b;
+  padding: 32px;
+}
+
+.action-buttons-group {
+  display: flex;
+  gap: 6px;
+}
+
+.edit-item-btn {
+  padding: 5px 10px;
+  background: #f0fdf4;
+  color: #16a34a;
+  border: 1px solid #bbf7d0;
+  border-radius: 4px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.edit-item-btn:hover {
+  background: #dcfce7;
+}
+
+.delete-item-btn {
+  padding: 5px 10px;
+  background: #fef2f2;
+  color: #dc2626;
+  border: 1px solid #fecaca;
+  border-radius: 4px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.delete-item-btn:hover {
+  background: #fee2e2;
+}
+
+@media (max-width: 900px) {
+  .portal-grid {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+}

@@ -1,0 +1,185 @@
+/* Hero Banner & Logo Styling */
+.store-hero, .hero-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 24px 40px;
+  background: #ffffff;
+  border-bottom: 1px solid #e8dfd1;
+  gap: 20px;
+}
+
+/* Keep storefront branding and banner images within a fixed height */
+.store-hero img,
+.hero-banner img,
+header img.brand-logo,
+.brand-header img,
+.storefront-brand-logo {
+  height: 50px !important;
+  max-height: 50px !important;
+  width: auto !important;
+  object-fit: contain !important;
+}
+
+/* Right-side establishment details */
+.brand-meta {
+  text-align: right;
+  font-family: serif;
+}
+
+.brand-meta .established {
+  font-size: 11px;
+  color: #8b4513;
+  font-weight: bold;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+.brand-meta .location {
+  font-size: 14px;
+  color: #2c2217;
+  font-weight: 600;
+}
+
+.hero-banner,
+.store-hero {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 40px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.hero-banner img,
+.store-hero img {
+  max-height: 120px;
+  object-fit: contain;
+  margin-bottom: 20px;
+}
+
+.stage-column {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rotation-indicator-badge {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  background: rgba(44, 34, 23, 0.85);
+  color: #d4af37;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  z-index: 10;
+}
+
+.viewer-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: #f4eee2;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid #e0d6c3;
+}
+
+.control-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.toolbar-btn {
+  background: #2c2217;
+  color: #d4af37;
+  border: none;
+  padding: 4px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.toolbar-btn:hover {
+  background: #8b4513;
+  color: #fff;
+}
+
+.rotation-slider {
+  width: 110px;
+  accent-color: #8b4513;
+  cursor: pointer;
+}
+
+.zoom-group {
+  background: #e8dfd1;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+.zoom-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #2c2217;
+  min-width: 36px;
+  text-align: center;
+}
+
+.finish-selector {
+  margin-bottom: 16px;
+}
+
+.finish-selector label {
+  display: block;
+  font-size: 12px;
+  font-weight: bold;
+  color: #555;
+  margin-bottom: 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.finish-pills {
+  display: flex;
+  gap: 8px;
+}
+
+.finish-pill {
+  background: #f4eee2;
+  border: 1px solid #d4af37;
+  padding: 6px 14px;
+  border-radius: 20px;
+  font-size: 13px;
+  cursor: pointer;
+  color: #2c2217;
+  transition: all 0.2s;
+}
+
+.finish-pill.active {
+  background: #2c2217;
+  color: #d4af37;
+  border-color: #2c2217;
+}
+
+.add-to-cart-btn {
+  width: 100%;
+  background: #3b2f2f;
+  color: #fdfbf7;
+  border: none;
+  padding: 12px;
+  border-radius: 8px;
+  font-size: 16px;
+  font-weight: bold;
+  cursor: pointer;
+  margin-top: 15px;
+  transition: background 0.2s;
+}
+
+.add-to-cart-btn:hover {
+  background: #8b4513;
+}

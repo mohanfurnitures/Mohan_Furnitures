@@ -1,0 +1,435 @@
+import React, { useEffect, useState } from 'react';
+import API from '../api/axios';
+import logoImg from '../assets/MohanFurnituresLogoV2.png';
+import ProductViewer from './ProductViewer';
+import './Storefront.css';
+
+export default function Storefront() {
+  const [products, setProducts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [selectedCategory, setSelectedCategory] = useState('All');
+  const [searchQuery, setSearchQuery] = useState('');
+  
+  // Cart & Drawer State
+  const [cart, setCart] = useState([]);
+  const [isCartOpen, setIsCartOpen] = useState(false);
+
+  // Product Details Modal State
+  const [selectedProduct, setSelectedProduct] = useState(null);
+
+  // Checkout Flow State
+  const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
+  const [checkoutStep, setCheckoutStep] = useState(1); // 1: Form, 2: Success
+  const [customerInfo, setCustomerInfo] = useState({ name: '', phone: '', address: '' });
+
+  const categories = [
+    'All',
+    'Pooja Mandir',
+    'Sofas',
+    'Dining Tables',
+    'Wardrobes',
+    'Cots & Beds',
+    'Dressing Tables',
+    'Office Furniture'
+  ];
+
+  useEffect(() => {
+    API.get('/api/products')
+      .then((res) => {
+        setProducts(res.data || []);
+        setLoading(false);
+      })
+      .catch((err) => {
+        console.error('Failed to load store catalog:', err);
+        setLoading(false);
+      });
+  }, []);
+
+  // Filter products based on category and search query
+  const filteredProducts = products.filter((p) => {
+    const matchesCat = selectedCategory === 'All' || p.category === selectedCategory;
+    const matchesSearch = p.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
+                          (p.product_code && p.product_code.toLowerCase().includes(searchQuery.toLowerCase())) ||
+                          (p.description && p.description.toLowerCase().includes(searchQuery.toLowerCase()));
+    return matchesCat && matchesSearch;
+  });
+
+  const addToCart = (product, e) => {
+    if (e) e.stopPropagation();
+    setCart((prevCart) => {
+      const existing = prevCart.find((item) => item.id === product.id);
+      if (existing) {
+        return prevCart.map((item) => 
+          item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item
+        );
+      }
+      return [...prevCart, { ...product, quantity: 1 }];
+    });
+    setIsCartOpen(true);
+  };
+
+  const updateQuantity = (id, delta) => {
+    setCart((prevCart) => {
+      return prevCart.map((item) => {
+        if (item.id === id) {
+          const newQty = item.quantity + delta;
+          return newQty > 0 ? { ...item, quantity: newQty } : null;
+        }
+        return item;
+      }).filter(Boolean);
+    });
+  };
+
+  const cartTotal = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+  const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+
+  const handleCheckoutSubmit = (e) => {
+    e.preventDefault();
+    if (!customerInfo.name || !customerInfo.phone || !customerInfo.address) {
+      alert('Please fill in all delivery details.');
+      return;
+    }
+    handleRazorpayPayment(customerInfo);
+  };
+
+  const handleRazorpayPayment = async (customerInfo) => {
+    try {
+      const orderRes = await API.post('/api/checkout/create-order', {
+        amount: cartTotal
+      });
+
+      const { razorpay_order_id, amount, currency, key_id } = orderRes.data;
+      const options = {
+        key: key_id,
+        amount,
+        currency,
+        name: 'Mohan Furnitures',
+        description: 'Virugambakkam Showroom Furniture Purchase',
+        image: logoImg,
+        order_id: razorpay_order_id,
+        handler: async (response) => {
+          try {
+            const verifyRes = await API.post('/api/checkout/verify-payment', {
+              razorpay_order_id: response.razorpay_order_id,
+              razorpay_payment_id: response.razorpay_payment_id,
+              razorpay_signature: response.razorpay_signature
+            });
+
+            if (verifyRes.data.status === 'success') {
+              setCheckoutStep(2);
+              setCart([]);
+            }
+          } catch (err) {
+            alert('Payment verification failed. Please contact support.');
+          }
+        },
+        prefill: {
+          name: customerInfo.name,
+          contact: customerInfo.phone
+        },
+        theme: {
+          color: '#414B32'
+        }
+      };
+
+      const rzp = new window.Razorpay(options);
+      rzp.open();
+    } catch (err) {
+      console.error('Payment Error:', err);
+      alert('Could not initialize gateway. Check backend connection.');
+    }
+  };
+
+  return (
+    <div style={{ width: '100%', minHeight: '100vh', background: '#F7F8F6', color: '#392D23', fontFamily: "'Plus Jakarta Sans', sans-serif" }}>
+      
+      {/* Top Header / Navbar */}
+      <header className="storefront-header" style={{ background: '#FFFFFF', borderBottom: '1px solid #E5E2D9', padding: '16px 5%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', position: 'sticky', top: 0, zIndex: 1000, boxShadow: '0 4px 20px rgba(57, 45, 35, 0.03)' }}>
+        <div className="storefront-brand" style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+          <img src={logoImg} alt="Mohan Furnitures" className="storefront-brand-logo" />
+          <div className="storefront-brand-details">
+            <span style={{ fontSize: '0.75rem', letterSpacing: '1.5px', textTransform: 'uppercase', color: '#A77B4D', fontWeight: '700' }}>Established 70+ Years</span>
+            <div style={{ fontFamily: "'Playfair Display', serif", fontSize: '1rem', color: '#392D23', fontWeight: '600' }}>Virugambakkam, Chennai</div>
+          </div>
+        </div>
+
+        {/* Live Search Bar */}
+        <div className="storefront-search" style={{ flex: 1, maxWidth: '450px', margin: '0 20px' }}>
+          <input 
+            type="text"
+            placeholder="Search teak mandirs, sofa sets, SKUs..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            style={{ width: '100%', padding: '10px 16px', borderRadius: '25px', border: '1px solid #E5E2D9', background: '#F7F8F6', fontSize: '0.9rem', outline: 'none' }}
+          />
+        </div>
+
+        {/* Cart Trigger Button */}
+        <button 
+          className="storefront-cart-button"
+          onClick={() => setIsCartOpen(true)}
+          style={{ background: '#414B32', color: '#FFFFFF', border: 'none', padding: '10px 20px', borderRadius: '25px', cursor: 'pointer', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.9rem', boxShadow: '0 4px 12px rgba(65, 75, 50, 0.2)' }}
+        >
+          <span>🛒 Cart</span>
+          {cartCount > 0 && (
+            <span style={{ background: '#A77B4D', color: '#FFFFFF', padding: '2px 8px', borderRadius: '12px', fontSize: '0.75rem', fontWeight: '700' }}>
+              {cartCount}
+            </span>
+          )}
+        </button>
+      </header>
+
+      {/* Hero Banner */}
+      <div className="store-hero" style={{ background: 'linear-gradient(135deg, #392D23 0%, #414B32 100%)', color: '#FFFFFF' }}>
+        <h1 style={{ fontFamily: "'Playfair Display', serif", fontSize: '2.5rem', marginBottom: '15px', fontWeight: 'normal', color: '#F6EBD7', textShadow: '0 2px 18px rgba(0, 0, 0, 0.3)', lineHeight: 1.15 }}>
+          Timeless Teak & Traditional Craftsmanship
+        </h1>
+        <p style={{ fontSize: '1.05rem', opacity: '0.9', maxWidth: '650px', margin: '0 auto', lineHeight: '1.6' }}>
+          Handcrafted wooden furniture curated with 70 years of heritage in Virugambakkam, Chennai. Bring nature's warmth into your home.
+        </p>
+      </div>
+
+      {/* Category Filter Bar */}
+      <div style={{ background: '#FFFFFF', borderBottom: '1px solid #E5E2D9', padding: '15px 5%', display: 'flex', gap: '12px', overflowX: 'auto', whiteSpace: 'nowrap' }}>
+        {categories.map((cat) => (
+          <button
+            key={cat}
+            onClick={() => setSelectedCategory(cat)}
+            style={{
+              background: selectedCategory === cat ? '#414B32' : '#F7F8F6',
+              color: selectedCategory === cat ? '#FFFFFF' : '#392D23',
+              border: selectedCategory === cat ? '1px solid #414B32' : '1px solid #E5E2D9',
+              padding: '8px 18px',
+              borderRadius: '20px',
+              cursor: 'pointer',
+              fontWeight: '600',
+              fontSize: '0.85rem',
+              transition: 'all 0.2s ease'
+            }}
+          >
+            {cat}
+          </button>
+        ))}
+      </div>
+
+      {/* Product Catalog Grid */}
+      <main style={{ maxWidth: '1400px', margin: '40px auto', padding: '0 5%' }}>
+        {loading ? (
+          <div style={{ textAlign: 'center', padding: '60px', color: '#77776F', fontSize: '1.1rem' }}>Loading exquisite showroom collection...</div>
+        ) : filteredProducts.length === 0 ? (
+          <div style={{ textAlign: 'center', padding: '60px', color: '#77776F', fontSize: '1.1rem' }}>No furniture pieces match your search or filter.</div>
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '30px' }}>
+            {filteredProducts.map((p) => (
+              <div 
+                key={p.id}
+                onClick={() => setSelectedProduct(p)}
+                style={{ background: '#FFFFFF', borderRadius: '12px', border: '1px solid #E5E2D9', overflow: 'hidden', cursor: 'pointer', display: 'flex', flexDirection: 'column', transition: 'transform 0.2s ease, box-shadow 0.2s ease', boxShadow: '0 4px 16px rgba(57, 45, 35, 0.04)' }}
+                onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-4px)'; e.currentTarget.style.boxShadow = '0 12px 24px rgba(57, 45, 35, 0.08)'; }}
+                onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = '0 4px 16px rgba(57, 45, 35, 0.04)'; }}
+              >
+                {/* Image Container with Consistent Ratio */}
+                <div style={{ width: '100%', height: '260px', background: '#F7F8F6', borderBottom: '1px solid #E5E2D9', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '15px', position: 'relative' }}>
+                  {p.product_code && (
+                    <span style={{ position: 'absolute', top: '12px', left: '12px', background: '#392D23', color: '#FFFFFF', fontSize: '0.7rem', fontWeight: '700', padding: '3px 8px', borderRadius: '4px' }}>
+                      {p.product_code}
+                    </span>
+                  )}
+                  <img 
+                    src={`http://127.0.0.1:8000${p.image_url}`} 
+                    alt={p.title} 
+                    style={{ width: '100%', height: '100%', objectFit: 'contain' }} 
+                  />
+                </div>
+
+                {/* Product Info */}
+                <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', flex: 1, justifyContent: 'space-between' }}>
+                  <div>
+                    <span style={{ fontSize: '0.75rem', color: '#A77B4D', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                      {p.category}
+                    </span>
+                    <h3 style={{ fontFamily: "'Playfair Display', serif", fontSize: '1.15rem', color: '#392D23', margin: '8px 0 10px 0', lineHeight: '1.4' }}>
+                      {p.title}
+                    </h3>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '15px' }}>
+                    <span style={{ fontSize: '1.2rem', fontWeight: '700', color: '#392D23' }}>
+                      ₹{p.price.toLocaleString('en-IN')}
+                    </span>
+                    <button 
+                      onClick={(e) => addToCart(p, e)}
+                      style={{ background: '#414B32', color: '#FFFFFF', border: 'none', padding: '8px 16px', borderRadius: '6px', cursor: 'pointer', fontWeight: '600', fontSize: '0.85rem' }}
+                    >
+                      Add to Cart
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </main>
+
+      {selectedProduct && (
+        <ProductViewer
+          key={selectedProduct.id}
+          product={selectedProduct}
+          onClose={() => setSelectedProduct(null)}
+          onAddToCart={() => {
+            addToCart(selectedProduct);
+            setSelectedProduct(null);
+          }}
+        />
+      )}
+
+      {/* Slide-out Cart Drawer */}
+      {isCartOpen && (
+        <div style={{ position: 'fixed', top: 0, left: 0, width: '100%', height: '100%', background: 'rgba(0,0,0,0.5)', zIndex: 3000, display: 'flex', justifyContent: 'flex-end' }}>
+          <div style={{ width: '100%', maxWidth: '420px', background: '#FFFFFF', height: '100%', display: 'flex', flexDirection: 'column', boxShadow: '-5px 0 30px rgba(0,0,0,0.1)' }}>
+            
+            {/* Drawer Header */}
+            <div style={{ padding: '20px 25px', borderBottom: '1px solid #E5E2D9', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: '1.3rem', margin: 0, color: '#392D23' }}>Your Shopping Cart</h2>
+              <button onClick={() => setIsCartOpen(false)} style={{ background: 'transparent', border: 'none', fontSize: '1.2rem', cursor: 'pointer' }}>✕</button>
+            </div>
+
+            {/* Cart Items List */}
+            <div style={{ flex: 1, overflowY: 'auto', padding: '20px 25px' }}>
+              {cart.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '60px 20px', color: '#77776F' }}>
+                  <p style={{ fontSize: '1.1rem', marginBottom: '10px' }}>Your cart is empty.</p>
+                  <span style={{ fontSize: '0.85rem' }}>Explore our teak collection and add your favorite items.</span>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                  {cart.map((item) => (
+                    <div key={item.id} style={{ display: 'flex', gap: '15px', alignItems: 'center', borderBottom: '1px solid #F0F0E9', paddingBottom: '15px' }}>
+                      <div style={{ width: '65px', height: '65px', background: '#F7F8F6', borderRadius: '8px', border: '1px solid #E5E2D9', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '5px' }}>
+                        <img src={`http://127.0.0.1:8000${item.image_url}`} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+                      </div>
+                      <div style={{ flex: 1 }}>
+                        <h4 style={{ fontSize: '0.95rem', fontWeight: '600', margin: '0 0 4px 0', color: '#392D23' }}>{item.title}</h4>
+                        <div style={{ fontSize: '0.85rem', color: '#A77B4D', fontWeight: '700' }}>₹{item.price.toLocaleString('en-IN')}</div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '8px' }}>
+                          <button onClick={() => updateQuantity(item.id, -1)} style={{ width: '24px', height: '24px', background: '#F0F0E9', border: '1px solid #E5E2D9', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>-</button>
+                          <span style={{ fontSize: '0.9rem', fontWeight: '600' }}>{item.quantity}</span>
+                          <button onClick={() => updateQuantity(item.id, 1)} style={{ width: '24px', height: '24px', background: '#F0F0E9', border: '1px solid #E5E2D9', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>+</button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Cart Footer */}
+            {cart.length > 0 && (
+              <div style={{ padding: '20px 25px', borderTop: '1px solid #E5E2D9', background: '#F7F8F6' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '15px', fontSize: '1.1rem', fontWeight: '700', color: '#392D23' }}>
+                  <span>Total Amount:</span>
+                  <span>₹{cartTotal.toLocaleString('en-IN')}</span>
+                </div>
+                <button 
+                  onClick={() => { setIsCartOpen(false); setIsCheckoutOpen(true); setCheckoutStep(1); }}
+                  style={{ width: '100%', background: '#414B32', color: '#FFFFFF', border: 'none', padding: '14px', borderRadius: '8px', fontWeight: '600', fontSize: '1rem', cursor: 'pointer' }}
+                >
+                  Proceed to Checkout →
+                </button>
+              </div>
+            )}
+
+          </div>
+        </div>
+      )}
+
+      {/* Checkout Modal */}
+      {isCheckoutOpen && (
+        <div style={{ position: 'fixed', top: 0, left: 0, width: '100%', height: '100%', background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 4000, padding: '20px' }}>
+          <div style={{ background: '#FFFFFF', borderRadius: '16px', maxWidth: '500px', width: '100%', padding: '30px', boxShadow: '0 20px 40px rgba(0,0,0,0.2)', position: 'relative' }}>
+            <button 
+              onClick={() => setIsCheckoutOpen(false)}
+              style={{ position: 'absolute', top: '15px', right: '15px', background: 'transparent', border: 'none', fontSize: '1.2rem', cursor: 'pointer' }}
+            >
+              ✕
+            </button>
+
+            {checkoutStep === 1 ? (
+              <form onSubmit={handleCheckoutSubmit}>
+                <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: '1.4rem', color: '#392D23', marginBottom: '5px' }}>
+                  Delivery & Order Details
+                </h2>
+                <p style={{ fontSize: '0.85rem', color: '#77776F', marginBottom: '20px' }}>Mohan Furnitures Showroom Pickup & Chennai Delivery</p>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '6px' }}>Full Name</label>
+                    <input 
+                      type="text" 
+                      required
+                      placeholder="e.g. Rajesh Kumar"
+                      value={customerInfo.name}
+                      onChange={(e) => setCustomerInfo({ ...customerInfo, name: e.target.value })}
+                      style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #E5E2D9', background: '#F7F8F6' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '6px' }}>Phone Number</label>
+                    <input 
+                      type="tel" 
+                      required
+                      placeholder="e.g. 98400 12345"
+                      value={customerInfo.phone}
+                      onChange={(e) => setCustomerInfo({ ...customerInfo, phone: e.target.value })}
+                      style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #E5E2D9', background: '#F7F8F6' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '6px' }}>Delivery Address in Chennai</label>
+                    <textarea 
+                      rows="3"
+                      required
+                      placeholder="Door no, street name, Virugambakkam / nearby area..."
+                      value={customerInfo.address}
+                      onChange={(e) => setCustomerInfo({ ...customerInfo, address: e.target.value })}
+                      style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #E5E2D9', background: '#F7F8F6' }}
+                    />
+                  </div>
+
+                  <div style={{ background: '#F0F0E9', padding: '15px', borderRadius: '8px', margin: '10px 0', display: 'flex', justifyContent: 'space-between', fontWeight: '700' }}>
+                    <span>Total Payable:</span>
+                    <span>₹{cartTotal.toLocaleString('en-IN')}</span>
+                  </div>
+
+                  <button 
+                    type="submit"
+                    style={{ background: '#414B32', color: '#FFFFFF', border: 'none', padding: '14px', borderRadius: '8px', fontWeight: '600', fontSize: '1rem', cursor: 'pointer' }}
+                  >
+                    Confirm & Place Order
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div style={{ textAlign: 'center', padding: '20px 0' }}>
+                <div style={{ fontSize: '3rem', marginBottom: '15px' }}>🎉</div>
+                <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: '1.5rem', color: '#392D23', marginBottom: '10px' }}>
+                  Order Placed Successfully!
+                </h2>
+                <p style={{ fontSize: '0.95rem', color: '#55554F', lineHeight: '1.6', marginBottom: '25px' }}>
+                  Thank you, <b>{customerInfo.name}</b>. Our showroom team at Virugambakkam, Chennai will call you shortly on <b>{customerInfo.phone}</b> to coordinate delivery and white-glove setup.
+                </p>
+                <button 
+                  onClick={() => { setCart([]); setIsCheckoutOpen(false); }}
+                  style={{ background: '#414B32', color: '#FFFFFF', border: 'none', padding: '12px 25px', borderRadius: '8px', fontWeight: '600', cursor: 'pointer' }}
+                >
+                  Return to Storefront
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+    </div>
+  );
+}
