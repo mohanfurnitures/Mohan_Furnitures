@@ -14,6 +14,9 @@ export default function AdminDashboard({ token, onSwitchToStorefront }) {
   const [submitting, setSubmitting] = useState(false);
   const [editingProductId, setEditingProductId] = useState(null);
 
+  // Helper to get active token from props or localStorage
+  const getAuthToken = () => token || localStorage.getItem('token') || localStorage.getItem('access_token') || '';
+
   const fetchProducts = async () => {
     try {
       const res = await fetch('http://127.0.0.1:8000/api/products/');
@@ -85,16 +88,20 @@ export default function AdminDashboard({ token, onSwitchToStorefront }) {
         : 'http://127.0.0.1:8000/api/products/';
       
       const method = editingProductId ? 'PUT' : 'POST';
+      const authToken = getAuthToken();
 
       const res = await fetch(url, {
         method,
         headers: {
-          Authorization: `Bearer ${token}`,
+          Authorization: authToken ? `Bearer ${authToken}` : '',
         },
         body: payload,
       });
 
-      if (!res.ok) throw new Error('Failed to save product');
+      if (!res.ok) {
+        const errorText = await res.text();
+        throw new Error(`Failed to save product: ${errorText}`);
+      }
 
       previews.forEach((url) => URL.revokeObjectURL(url));
       setSelectedFiles([]);
@@ -105,7 +112,7 @@ export default function AdminDashboard({ token, onSwitchToStorefront }) {
       alert(editingProductId ? 'Product updated successfully!' : 'Product uploaded and saved successfully!');
     } catch (err) {
       console.error(err);
-      alert('Error saving product.');
+      alert('Error saving product. Check console for details.');
     } finally {
       setSubmitting(false);
     }
@@ -114,12 +121,17 @@ export default function AdminDashboard({ token, onSwitchToStorefront }) {
   const handleDelete = async (id) => {
     if (!window.confirm('Are you sure you want to delete this product?')) return;
     try {
+      const authToken = getAuthToken();
       const res = await fetch(`http://127.0.0.1:8000/api/products/${id}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { 
+          Authorization: authToken ? `Bearer ${authToken}` : '' 
+        },
       });
       if (res.ok) {
         fetchProducts();
+      } else {
+        alert('Failed to delete product.');
       }
     } catch (err) {
       console.error('Failed to delete product', err);

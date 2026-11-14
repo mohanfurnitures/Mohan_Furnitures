@@ -199,7 +199,7 @@
   visibility: visible;
   pointer-events: none;
   transform: translateY(var(--chair-offset, 0px)) perspective(1100px)
-    rotateY(calc(var(--product-angle, 0deg) + var(--door-angle, 0deg)))
+    rotateY(var(--product-angle, 0deg))
     scale(var(--image-scale, 1)) scale(var(--zoom-factor, 1));
   transform-origin: 50% 78%;
   transition: transform 0.5s cubic-bezier(0.4, 0, 0.2, 1), filter 0.3s ease, box-shadow 0.3s ease;
@@ -216,10 +216,6 @@
   to {
     opacity: 1;
   }
-}
-
-.product-interactive-img.doors-open {
-  box-shadow: -10px 0 25px rgba(0, 0, 0, 0.15);
 }
 
 .image-error {
@@ -868,4 +864,72 @@
     animation-duration: 0.01ms;
     transition-duration: 0.01ms;
   }
+}
+
+.toolbar-btn.mode-toggle-btn {
+  background: #3b2716;
+  color: #d4af37;
+  font-weight: 600;
+  border: 1px solid #d4af37;
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
+.toolbar-btn.mode-toggle-btn.active-360 {
+  background: #d4af37;
+  color: #3b2716;
+}
+
+.turntable-mode-badge {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(59, 39, 22, 0.9);
+  color: #d4af37;
+  padding: 5px 12px;
+  border-radius: 16px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.5px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+  z-index: 10;
+  pointer-events: none;
+}
+
+/* 3D Turntable Stage Wrapper */
+.visual-stage.turntable-active-stage {
+  perspective: 1200px;
+  background: radial-gradient(circle, #fff 0%, #f4efe6 100%);
+}
+
+.visual-stage.turntable-active-stage .image-wrapper {
+  transform-style: preserve-3d;
+  transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Fluid Cross-Fade Animation between Angles */
+.visual-stage.turntable-active-stage .product-interactive-img {
+  animation: turntableFade 0.35s ease-in-out forwards;
+  backface-visibility: hidden;
+}
+
+@keyframes turntableFade {
+  0% {
+    opacity: 0.4;
+    transform: scale(0.97) rotateY(10deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotateY(0deg);
+  }
+}
+
+/* Grab cursor momentum styling */
+.visual-stage.turntable-active-stage {
+  cursor: grab;
+}
+
+.visual-stage.turntable-active-stage.is-dragging {
+  cursor: grabbing;
 }

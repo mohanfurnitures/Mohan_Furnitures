@@ -13,3 +13,4 @@ class Product(Base):
     image_url = Column(String)
     in_stock = Column(Boolean, default=True)
     view_images = Column(JSON, default=list)
+    open_door_image = Column(String, nullable=True)

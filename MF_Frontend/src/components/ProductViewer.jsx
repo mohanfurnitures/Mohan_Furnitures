@@ -9,6 +9,7 @@ const createProductViewState = (product) => ({
   isZoomed: false,
   zoomLevel: 100,
   rotationAngle: 0,
+  is360Mode: false,
 });
 const PRODUCT_IMAGE_FIELDS = [
   'view_images',
@@ -75,6 +76,7 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
   const isZoomed = viewState.isZoomed;
   const zoomLevel = viewState.zoomLevel;
   const rotationAngle = viewState.rotationAngle;
+  const is360Mode = viewState.is360Mode;
   const [zoomPos, setZoomPos] = useState({ x: 50, y: 50 });
 
   const updateProductView = (update) => {
@@ -100,6 +102,11 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
       rotationAngle:
         typeof value === 'function' ? value(current.rotationAngle) : value,
     }));
+  const setIs360Mode = (value) =>
+    updateProductView((current) => ({
+      is360Mode: typeof value === 'function' ? value(current.is360Mode) : value,
+      isZoomed: value ? false : current.isZoomed,
+    }));
 
   // Swipe / Drag State
   const [isDragging, setIsDragging] = useState(false);
@@ -114,6 +121,10 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
   // Slide Navigation
   const nextSlide = (e) => {
     e?.stopPropagation();
+    if (is360Mode) {
+      setActiveSlide((prev) => (prev + 1) % galleryImages.length);
+      return;
+    }
     setIsZoomed(false);
     setZoomLevel(100);
     setRotationAngle(0);
@@ -122,6 +133,10 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
 
   const prevSlide = (e) => {
     e?.stopPropagation();
+    if (is360Mode) {
+      setActiveSlide((prev) => (prev - 1 + galleryImages.length) % galleryImages.length);
+      return;
+    }
     setIsZoomed(false);
     setZoomLevel(100);
     setRotationAngle(0);
@@ -132,9 +147,11 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
 
   const selectSlide = (index) => {
     setActiveSlide(index);
-    setIsZoomed(false);
-    setZoomLevel(100);
-    setRotationAngle(0);
+    if (!is360Mode) {
+      setIsZoomed(false);
+      setZoomLevel(100);
+      setRotationAngle(0);
+    }
   };
 
   // Keyboard Arrow Navigation
@@ -147,6 +164,14 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
         return;
       }
       if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        if (is360Mode) {
+          setActiveSlide((prev) =>
+            e.key === 'ArrowRight'
+              ? (prev + 1) % galleryImages.length
+              : (prev - 1 + galleryImages.length) % galleryImages.length
+          );
+          return;
+        }
         setProductViewState((previous) => {
           const current =
             previous.product === product ? previous : createProductViewState(product);
@@ -169,9 +194,9 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [galleryImages.length, onClose, product]);
+  }, [galleryImages.length, onClose, product, is360Mode]);
 
-  // Pointer Swipe / Drag Handlers
+  // Pointer Swipe / 360 Turntable Drag Handlers with Smooth Glide
   const handlePointerDown = (e) => {
     if (isZoomed || (e.target instanceof Element && e.target.closest('button'))) return;
     didSwipeRef.current = false;
@@ -180,12 +205,23 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
     e.currentTarget.setPointerCapture(e.pointerId);
   };
 
-  const handlePointerUp = (e) => {
-    if (!isDragging || isZoomed) {
-      setIsDragging(false);
+  const handlePointerMove = (e) => {
+    if (!isDragging || isZoomed) return;
+    const deltaX = e.clientX - startXRef.current;
+
+    if (is360Mode) {
+      // Adjust sensitivity threshold for a smoother, animated rotational glide
+      if (Math.abs(deltaX) > 12) {
+        if (deltaX > 0) {
+          setActiveSlide((prev) => (prev - 1 + galleryImages.length) % galleryImages.length);
+        } else {
+          setActiveSlide((prev) => (prev + 1) % galleryImages.length);
+        }
+        startXRef.current = e.clientX;
+      }
       return;
     }
-    const deltaX = e.clientX - startXRef.current;
+
     if (deltaX < -40) {
       didSwipeRef.current = true;
       nextSlide();
@@ -194,11 +230,15 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
       didSwipeRef.current = true;
       prevSlide();
     }
+  };
+
+  const handlePointerUp = () => {
     setIsDragging(false);
   };
 
   // Hover Zoom Lens
   const handleImageMouseMove = (e) => {
+    if (is360Mode) return;
     const { left, top, width, height } = e.currentTarget.getBoundingClientRect();
     const x = ((e.clientX - left) / width) * 100;
     const y = ((e.clientY - top) / height) * 100;
@@ -206,6 +246,7 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
   };
 
   const handleZoomIn = () => {
+    if (is360Mode) setIs360Mode(false);
     setZoomLevel((prev) => Math.min(prev + 50, 250));
     setIsZoomed(true);
   };
@@ -224,8 +265,13 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
   };
 
   const currentSlide = Math.min(activeSlide, galleryImages.length - 1);
-  const activeImage = galleryImages[currentSlide];
+  const baseImage = galleryImages[currentSlide];
+  const resolvedOpenDoorImage =
+    resolveImageUrl(product?.open_door_image) ||
+    (galleryImages.length > 1 ? galleryImages[1] : baseImage);
   const isPoojaMandir = (product?.category || '').toLowerCase().includes('pooja');
+  const displayedImage =
+    isPoojaMandir && isDoorsOpen ? resolvedOpenDoorImage : baseImage;
   const isChairOrTable =
     (product?.name || '').toLowerCase().includes('chair') ||
     (product?.name || '').toLowerCase().includes('table');
@@ -238,7 +284,7 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
         </button>
 
         <div className="viewer-grid">
-          {/* Left Column: Amazon/Myntra Style Slide Gallery */}
+          {/* Left Column: Gallery & 360 Turntable Stage */}
           <div className="gallery-column">
             <div
               className={`gallery-main-row ${galleryImages.length <= 1 ? 'single-image' : ''}`}
@@ -249,13 +295,9 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
                   {galleryImages.map((imgSrc, idx) => (
                     <button
                       key={idx}
-                      className={`thumb-btn ${currentSlide === idx ? 'active' : ''}`}
+                      className={`thumb-btn ${currentSlide === idx && !is360Mode ? 'active' : ''}`}
                       type="button"
                       aria-label={`Show image ${idx + 1} of ${galleryImages.length}`}
-                      aria-current={currentSlide === idx ? 'true' : undefined}
-                      onMouseEnter={() => {
-                        selectSlide(idx);
-                      }}
                       onClick={() => {
                         selectSlide(idx);
                       }}
@@ -275,18 +317,22 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
               <div
                 className={`visual-stage ${isZoomed ? 'zoomed' : ''} ${
                   isDragging ? 'is-dragging' : ''
-                }`}
+                } ${is360Mode ? 'turntable-active-stage' : ''}`}
                 onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
                 onPointerUp={handlePointerUp}
                 onPointerCancel={() => setIsDragging(false)}
               >
-                {/* Slide Counter Badge */}
+                {/* Mode & Slide Counter Badges */}
                 <div className="slide-counter-badge">
-                  {currentSlide + 1} / {galleryImages.length}
+                  {is360Mode ? `360° Angle ${currentSlide + 1} / ${galleryImages.length}` : `${currentSlide + 1} / ${galleryImages.length}`}
                 </div>
-                <div className="rotation-indicator-badge">
-                  Rotation {rotationAngle}°
-                </div>
+
+                {is360Mode && (
+                  <div className="turntable-mode-badge">
+                    <span>🔄 Drag to Rotate 360°</span>
+                  </div>
+                )}
 
                 {/* Left / Right Carousel Arrows */}
                 {galleryImages.length > 1 && (
@@ -301,17 +347,15 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
                 )}
 
                 <div
-                  className="turntable-platform"
-                  style={{ '--turntable-angle': `${rotationAngle}deg` }}
-                  aria-hidden="true"
-                />
-
-                <div
                   className="image-wrapper"
                   onMouseMove={handleImageMouseMove}
                   onClick={() => {
-                    if (didSwipeRef.current) {
+                    if (didSwipeRef.current || is360Mode) {
                       didSwipeRef.current = false;
+                      return;
+                    }
+                    if (isPoojaMandir && resolvedOpenDoorImage !== baseImage) {
+                      setIsDoorsOpen((prev) => !prev);
                       return;
                     }
                     const nextZoom = !isZoomed;
@@ -320,25 +364,21 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
                   }}
                 >
                   <img
-                    key={`${currentSlide}-${activeImage}`}
-                    src={activeImage || FALLBACK_IMAGE}
+                    src={displayedImage || FALLBACK_IMAGE}
                     alt={product?.name || 'Mohan Furnitures product'}
                     draggable={false}
                     loading="eager"
                     onError={handleImageError}
-                    className={`product-interactive-img ${isDoorsOpen ? 'doors-open' : ''} ${
-                      isChairPulledOut ? 'chair-pulled' : ''
-                    }`}
+                    className="product-interactive-img"
                     style={{
                       '--zoom-factor': isZoomed ? zoomLevel / 100 : 1,
-                      '--product-angle': `${rotationAngle}deg`,
                       transformOrigin: `${zoomPos.x}% ${zoomPos.y}%`,
                     }}
                   />
                 </div>
 
-                {/* Pagination Dots (Flipkart/Myntra style) */}
-                {galleryImages.length > 1 && (
+                {/* Pagination Dots */}
+                {galleryImages.length > 1 && !is360Mode && (
                   <div className="slide-dots">
                     {galleryImages.map((_, idx) => (
                       <button
@@ -357,54 +397,35 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
               </div>
             </div>
 
-            {/* Bottom Inspection & Slide Scrubber Bar */}
+            {/* Bottom Inspection & 360 Mode Toolbar */}
             <div className="viewer-toolbar">
+              <div className="control-group gallery-navigation">
+                <button
+                  type="button"
+                  className={`toolbar-btn mode-toggle-btn ${is360Mode ? 'active-360' : ''}`}
+                  onClick={() => setIs360Mode(!is360Mode)}
+                  title="Toggle 360 Degree Turntable View"
+                >
+                  {is360Mode ? '🖼️ Standard View' : '🔄 360° Turntable'}
+                </button>
+              </div>
+
               <div className="control-group gallery-navigation">
                 <button type="button" className="toolbar-btn" onClick={prevSlide} disabled={galleryImages.length <= 1}>
                   ‹ Prev
                 </button>
                 <span className="slide-hint">
-                  {galleryImages.length > 1
-                    ? 'Swipe, click thumbnails, or use arrow keys'
-                    : 'Click image to inspect wood grain'}
+                  {is360Mode ? 'Drag image horizontally to rotate' : 'Click image to zoom grain'}
                 </span>
                 <button type="button" className="toolbar-btn" onClick={nextSlide} disabled={galleryImages.length <= 1}>
                   Next ›
                 </button>
               </div>
 
-              <div className="rotation-controls">
-                <button
-                  type="button"
-                  className="toolbar-btn"
-                  onClick={() => setRotationAngle((angle) => (angle - 45 + 360) % 360)}
-                  aria-label="Rotate left 45 degrees"
-                >
-                  −45°
-                </button>
-                <input
-                  type="range"
-                  min="0"
-                  max="359"
-                  value={rotationAngle}
-                  onChange={(e) => setRotationAngle(Number(e.target.value))}
-                  className="rotation-slider"
-                  aria-label="Rotate product 360 degrees"
-                />
-                <button
-                  type="button"
-                  className="toolbar-btn"
-                  onClick={() => setRotationAngle((angle) => (angle + 45) % 360)}
-                  aria-label="Rotate right 45 degrees"
-                >
-                  +45°
-                </button>
-              </div>
-
               <div className="control-group zoom-group">
-                <button type="button" className="toolbar-btn" onClick={handleZoomOut}>−</button>
-                <span className="zoom-label">{zoomLevel}%</span>
-                <button type="button" className="toolbar-btn" onClick={handleZoomIn}>+</button>
+                <button type="button" className="toolbar-btn" onClick={handleZoomOut} disabled={is360Mode}>−</button>
+                <span className="zoom-label">{is360Mode ? '360°' : `${zoomLevel}%`}</span>
+                <button type="button" className="toolbar-btn" onClick={handleZoomIn} disabled={is360Mode}>+</button>
               </div>
             </div>
           </div>
@@ -442,7 +463,7 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
                 {isPoojaMandir && (
                   <button
                     className={`action-toggle-btn ${isDoorsOpen ? 'active' : ''}`}
-                    onClick={() => setIsDoorsOpen(!isDoorsOpen)}
+                    onClick={() => setIsDoorsOpen((prev) => !prev)}
                   >
                     {isDoorsOpen ? 'Close Pooja Doors' : 'Open Pooja Doors'}
                   </button>
