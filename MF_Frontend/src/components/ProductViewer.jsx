@@ -56,6 +56,8 @@ const resolveImageUrl = (value) => {
   return `${STATIC_ORIGIN}/static/${path}`;
 };
 
+const toCssImageUrl = (url) => `url(${JSON.stringify(url)})`;
+
 const getProductImages = (product) => {
   const images = PRODUCT_IMAGE_FIELDS
     .flatMap((field) => collectImageValues(product?.[field]))
@@ -269,12 +271,16 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
   const resolvedOpenDoorImage =
     resolveImageUrl(product?.open_door_image) ||
     (galleryImages.length > 1 ? galleryImages[1] : baseImage);
-  const isPoojaMandir = (product?.category || '').toLowerCase().includes('pooja');
-  const displayedImage =
-    isPoojaMandir && isDoorsOpen ? resolvedOpenDoorImage : baseImage;
+  const hasSeparateOpenDoorImage = resolvedOpenDoorImage !== baseImage;
+  // Check if product is a Pooja Mandir (supports category or name matching)
+  const isPoojaMandir =
+    (product?.category || '').toLowerCase().includes('pooja') ||
+    (product?.name || '').toLowerCase().includes('pooja') ||
+    (product?.title || '').toLowerCase().includes('pooja');
   const isChairOrTable =
     (product?.name || '').toLowerCase().includes('chair') ||
-    (product?.name || '').toLowerCase().includes('table');
+    (product?.name || '').toLowerCase().includes('table') ||
+    (product?.title || '').toLowerCase().includes('table');
 
   return (
     <div className="viewer-overlay" onClick={onClose}>
@@ -354,7 +360,7 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
                       didSwipeRef.current = false;
                       return;
                     }
-                    if (isPoojaMandir && resolvedOpenDoorImage !== baseImage) {
+                    if (isPoojaMandir && hasSeparateOpenDoorImage) {
                       setIsDoorsOpen((prev) => !prev);
                       return;
                     }
@@ -363,18 +369,55 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
                     setZoomLevel(nextZoom ? 200 : 100);
                   }}
                 >
-                  <img
-                    src={displayedImage || FALLBACK_IMAGE}
-                    alt={product?.name || 'Mohan Furnitures product'}
-                    draggable={false}
-                    loading="eager"
-                    onError={handleImageError}
-                    className="product-interactive-img"
-                    style={{
-                      '--zoom-factor': isZoomed ? zoomLevel / 100 : 1,
-                      transformOrigin: `${zoomPos.x}% ${zoomPos.y}%`,
-                    }}
-                  />
+                  {isPoojaMandir && hasSeparateOpenDoorImage ? (
+                    <div
+                      className={`temple-door-container ${isDoorsOpen ? 'doors-open' : ''}`}
+                      role="img"
+                      aria-label={product?.name || 'Mohan Furnitures product'}
+                      style={{
+                        '--zoom-factor': isZoomed ? zoomLevel / 100 : 1,
+                      }}
+                    >
+                      <div
+                        className="inner-sanctum-bg"
+                        aria-hidden="true"
+                        style={{
+                          backgroundImage: toCssImageUrl(resolvedOpenDoorImage),
+                        }}
+                      />
+                      <div
+                        className="temple-door-panel temple-door-left"
+                        aria-hidden="true"
+                        style={{
+                          backgroundImage: toCssImageUrl(baseImage || FALLBACK_IMAGE),
+                        }}
+                      />
+                      <div
+                        className="temple-door-panel temple-door-right"
+                        aria-hidden="true"
+                        style={{
+                          backgroundImage: toCssImageUrl(baseImage || FALLBACK_IMAGE),
+                        }}
+                      />
+                    </div>
+                  ) : (
+                    <img
+                      src={
+                        isPoojaMandir && isDoorsOpen
+                          ? resolvedOpenDoorImage || FALLBACK_IMAGE
+                          : baseImage || FALLBACK_IMAGE
+                      }
+                      alt={product?.name || 'Mohan Furnitures product'}
+                      draggable={false}
+                      loading="eager"
+                      onError={handleImageError}
+                      className="product-interactive-img"
+                      style={{
+                        '--zoom-factor': isZoomed ? zoomLevel / 100 : 1,
+                        transformOrigin: `${zoomPos.x}% ${zoomPos.y}%`,
+                      }}
+                    />
+                  )}
                 </div>
 
                 {/* Pagination Dots */}
@@ -456,22 +499,24 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
               </div>
             </div>
 
-            {/* Interactive Showcase Section */}
+            {/* Interactive Showcase Section for Pooja Doors */}
             {(isPoojaMandir || isChairOrTable) && (
               <div className="interactive-controls">
-                <h3>Interactive showcase</h3>
+                <h3>Interactive Showcase</h3>
                 {isPoojaMandir && (
                   <button
+                    type="button"
                     className={`action-toggle-btn ${isDoorsOpen ? 'active' : ''}`}
                     onClick={() => setIsDoorsOpen((prev) => !prev)}
                   >
-                    {isDoorsOpen ? 'Close Pooja Doors' : 'Open Pooja Doors'}
+                    {isDoorsOpen ? '🚪 Close Pooja Doors' : '🚪 Open Pooja Doors'}
                   </button>
                 )}
                 {isChairOrTable && (
                   <button
+                    type="button"
                     className={`action-toggle-btn ${isChairPulledOut ? 'active' : ''}`}
-                    onClick={() => setIsChairPulledOut(!isChairPulledOut)}
+                    onClick={() => setIsChairPulledOut((prev) => !prev)}
                   >
                     {isChairPulledOut ? 'Push Chair In' : 'Pull Chair Out'}
                   </button>

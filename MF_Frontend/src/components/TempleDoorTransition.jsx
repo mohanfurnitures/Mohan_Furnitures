@@ -1,18 +1,127 @@
+
 import React, { useEffect, useState } from 'react';
 import './TempleDoorTransition.css';
+
+const DOOR_ASSETS = {
+  left: '/assets/temple-door-left-wide.webp',
+  right: '/assets/temple-door-right-wide.webp',
+};
+
+function DoorLeaf({ side }) {
+  return (
+    <img
+      className="door-artwork"
+      src={DOOR_ASSETS[side]}
+      alt=""
+      draggable="false"
+      loading="eager"
+      decoding="async"
+    />
+  );
+}
 
 export default function TempleDoorTransition({ triggerKey }) {
   const [phase, setPhase] = useState('closed');
 
   useEffect(() => {
-    const openTimer = setTimeout(() => setPhase('opening'), 50);
-    const fadeTimer = setTimeout(() => setPhase('fading'), 1550);
-    const hideTimer = setTimeout(() => setPhase('hidden'), 1950);
+    setPhase('closed');
+
+    let cancelled = false;
+    let started = false;
+    const timers = [];
+
+    // Preload and decode an image before displaying the transition.
+    const preloadImage = (src) =>
+      new Promise((resolve, reject) => {
+        const image = new Image();
+
+        image.onload = async () => {
+          try {
+            if (image.decode) {
+              await image.decode();
+            }
+            resolve();
+          } catch {
+            // Image loaded successfully; continue if decode is unsupported.
+            resolve();
+          }
+        };
+
+        image.onerror = () => {
+          reject(new Error(`Failed to load door image: ${src}`));
+        };
+
+        image.src = src;
+
+        // Handle images already available in browser cache.
+        if (image.complete && image.naturalWidth > 0) {
+          image.onload();
+        }
+      });
+
+    const startTransition = async () => {
+      if (started || cancelled) return;
+
+      started = true;
+
+      try {
+        // Wait for both ornamental door images.
+        await Promise.all([
+          preloadImage(DOOR_ASSETS.left),
+          preloadImage(DOOR_ASSETS.right),
+        ]);
+
+        // Wait for website fonts.
+        if (document.fonts?.ready) {
+          await document.fonts.ready;
+        }
+      } catch (error) {
+        console.error('Temple door asset loading:', error);
+        // Do not leave the website permanently covered if an asset fails.
+      }
+
+      if (cancelled) return;
+
+      // Let visitors appreciate the closed temple doors.
+      timers.push(
+        setTimeout(() => {
+          if (!cancelled) setPhase('opening');
+        }, 3000)
+      );
+
+      // Allow the complete 2.2-second door animation to finish.
+      timers.push(
+        setTimeout(() => {
+          if (!cancelled) setPhase('fading');
+        }, 5300)
+      );
+
+      // Remove the overlay after the fade.
+      timers.push(
+        setTimeout(() => {
+          if (!cancelled) setPhase('hidden');
+        }, 5770)
+      );
+    };
+
+    const handlePageLoad = () => {
+      startTransition();
+    };
+
+    if (document.readyState === 'complete') {
+      startTransition();
+    } else {
+      window.addEventListener('load', handlePageLoad, {
+        once: true,
+      });
+    }
 
     return () => {
-      clearTimeout(openTimer);
-      clearTimeout(fadeTimer);
-      clearTimeout(hideTimer);
+      cancelled = true;
+
+      window.removeEventListener('load', handlePageLoad);
+
+      timers.forEach(clearTimeout);
     };
   }, [triggerKey]);
 
@@ -20,39 +129,27 @@ export default function TempleDoorTransition({ triggerKey }) {
 
   return (
     <div
-      className={`temple-transition-overlay ${
-        phase === 'opening' || phase === 'fading' ? 'opening' : ''
+      className={`temple-transition-overlay mode-hinge ${
+        phase === 'opening' || phase === 'fading'
+          ? 'opening'
+          : ''
       } ${phase === 'fading' ? 'fade-out' : ''}`}
       aria-hidden="true"
     >
-      {/* Inner Sanctum Golden Glow */}
-      <div className="sanctum-glow" />
-
-      {/* 3D Teak Door Panels */}
       <div className="doors-container">
-        {/* Left Door - Conch (Shankha) Emblem */}
+
+        {/* Left temple door */}
         <div className="door-panel left">
-          <div className="brass-studs-grid">
-            {[...Array(10)].map((_, i) => (
-              <div key={i} className="brass-stud" />
-            ))}
-          </div>
-          <div className="door-handle emblem-shankha" title="Panchajanya Shankha">
-            <span className="sacred-emblem">🐚</span>
-          </div>
+          <DoorLeaf side="left" />
+          <span className="door-handle" />
         </div>
 
-        {/* Right Door - Discus (Chakra) Emblem */}
+        {/* Right temple door */}
         <div className="door-panel right">
-          <div className="brass-studs-grid">
-            {[...Array(10)].map((_, i) => (
-              <div key={i} className="brass-stud" />
-            ))}
-          </div>
-          <div className="door-handle emblem-chakra" title="Sudarshana Chakra">
-            <span className="sacred-emblem">☸</span>
-          </div>
+          <DoorLeaf side="right" />
+          <span className="door-handle" />
         </div>
+
       </div>
     </div>
   );
