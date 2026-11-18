@@ -1,4 +1,6 @@
-from sqlalchemy import Boolean, Column, Float, Integer, JSON, String
+import datetime
+from sqlalchemy import Column, Integer, String, Float, Boolean, ForeignKey, DateTime, Text, JSON
+from sqlalchemy.orm import relationship
 from app.db.database import Base
 
 class Product(Base):
@@ -9,8 +11,212 @@ class Product(Base):
     title = Column(String, index=True)
     category = Column(String, index=True)
     price = Column(Float)
-    description = Column(String)
-    image_url = Column(String)
+    description = Column(Text, nullable=True)
+    image_url = Column(String, nullable=True)
     in_stock = Column(Boolean, default=True)
     view_images = Column(JSON, default=list)
     open_door_image = Column(String, nullable=True)
+
+    variants = relationship("ProductVariant", back_populates="product", cascade="all, delete-orphan")
+    inventory_items = relationship("InventoryItem", back_populates="product", cascade="all, delete-orphan")
+
+
+class ProductVariant(Base):
+    __tablename__ = "product_variants"
+
+    id = Column(Integer, primary_key=True, index=True)
+    product_id = Column(Integer, ForeignKey("products.id", ondelete="CASCADE"), nullable=False)
+    sku = Column(String, unique=True, index=True, nullable=False)
+    wood_type = Column(String, nullable=True)     # e.g., Teak, Rosewood, Sheesham
+    wood_finish = Column(String, nullable=True)   # Natural, Teak, Walnut, Honey, Dark Brown
+    colour = Column(String, nullable=True)
+    dimensions = Column(String, nullable=True)
+    customization_options = Column(JSON, default=dict)
+    price = Column(Float, nullable=False)
+    stock_quantity = Column(Integer, default=0, nullable=False)
+    min_stock_threshold = Column(Integer, default=5, nullable=False)
+    variant_images = Column(JSON, default=list)
+
+    product = relationship("Product", back_populates="variants")
+    order_items = relationship("OrderItem", back_populates="variant")
+
+
+class InventoryItem(Base):
+    __tablename__ = "inventory_items"
+
+    id = Column(Integer, primary_key=True, index=True)
+    product_id = Column(Integer, ForeignKey("products.id", ondelete="CASCADE"), nullable=False)
+    variant_id = Column(Integer, ForeignKey("product_variants.id", ondelete="CASCADE"), nullable=True)
+    warehouse_location = Column(String, default="Virugambakkam Showroom")
+    quantity = Column(Integer, default=0, nullable=False)
+    reserved_quantity = Column(Integer, default=0, nullable=False)
+    damaged_quantity = Column(Integer, default=0, nullable=False)
+
+    product = relationship("Product", back_populates="inventory_items")
+
+
+class InventoryTransaction(Base):
+    __tablename__ = "inventory_transactions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
+    variant_id = Column(Integer, ForeignKey("product_variants.id"), nullable=True)
+    transaction_type = Column(String, nullable=False)  # INWARD, OUTWARD, ADJUSTMENT, RETURN, DAMAGED
+    quantity = Column(Integer, nullable=False)
+    reference_id = Column(String, nullable=True)      # Order ID or Purchase Order ID
+    notes = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+
+class Customer(Base):
+    __tablename__ = "customers"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String, nullable=False)
+    email = Column(String, unique=True, index=True, nullable=True)
+    phone = Column(String, unique=True, index=True, nullable=False)
+    address = Column(Text, nullable=True)
+    total_purchase_value = Column(Float, default=0.0)
+    customer_notes = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+    orders = relationship("Order", back_populates="customer")
+
+
+class Order(Base):
+    __tablename__ = "orders"
+
+    id = Column(Integer, primary_key=True, index=True)
+    order_reference = Column(String, unique=True, index=True, nullable=False)
+    customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True)
+    status = Column(String, default="Pending", index=True)  # Pending, Payment Processing, Paid, Processing, Shipped, Delivered, Cancelled, Refunded
+    total_amount = Column(Float, nullable=False)
+    shipping_address = Column(Text, nullable=False)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+    customer = relationship("Customer", back_populates="orders")
+    items = relationship("OrderItem", back_populates="order", cascade="all, delete-orphan")
+    payment = relationship("Payment", back_populates="order", uselist=False)
+    invoice = relationship("Invoice", back_populates="order", uselist=False)
+
+
+class OrderItem(Base):
+    __tablename__ = "order_items"
+
+    id = Column(Integer, primary_key=True, index=True)
+    order_id = Column(Integer, ForeignKey("orders.id", ondelete="CASCADE"), nullable=False)
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
+    variant_id = Column(Integer, ForeignKey("product_variants.id"), nullable=True)
+    quantity = Column(Integer, nullable=False)
+    unit_price = Column(Float, nullable=False)
+
+    order = relationship("Order", back_populates="items")
+    variant = relationship("ProductVariant", back_populates="order_items")
+
+
+class Payment(Base):
+    __tablename__ = "payments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    order_id = Column(Integer, ForeignKey("orders.id"), nullable=False)
+    razorpay_order_id = Column(String, unique=True, index=True, nullable=False)
+    razorpay_payment_id = Column(String, unique=True, index=True, nullable=True)
+    razorpay_signature = Column(String, nullable=True)
+    amount = Column(Float, nullable=False)
+    status = Column(String, default="Created")  # Created, Captured, Failed, Refunded
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+    order = relationship("Order", back_populates="payment")
+
+
+class Supplier(Base):
+    __tablename__ = "suppliers"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String, nullable=False)
+    contact_person = Column(String, nullable=True)
+    email = Column(String, nullable=True)
+    phone = Column(String, nullable=False)
+    address = Column(Text, nullable=True)
+
+    purchase_orders = relationship("PurchaseOrder", back_populates="supplier")
+
+
+class PurchaseOrder(Base):
+    __tablename__ = "purchase_orders"
+
+    id = Column(Integer, primary_key=True, index=True)
+    po_reference = Column(String, unique=True, index=True, nullable=False)
+    supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=False)
+    status = Column(String, default="Draft")  # Draft, Sent, Received, Cancelled
+    total_cost = Column(Float, nullable=False)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+    supplier = relationship("Supplier", back_populates="purchase_orders")
+    items = relationship("PurchaseOrderItem", back_populates="purchase_order", cascade="all, delete-orphan")
+
+
+class PurchaseOrderItem(Base):
+    __tablename__ = "purchase_order_items"
+
+    id = Column(Integer, primary_key=True, index=True)
+    purchase_order_id = Column(Integer, ForeignKey("purchase_orders.id", ondelete="CASCADE"), nullable=False)
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
+    variant_id = Column(Integer, ForeignKey("product_variants.id"), nullable=True)
+    quantity = Column(Integer, nullable=False)
+    unit_cost = Column(Float, nullable=False)
+
+    purchase_order = relationship("PurchaseOrder", back_populates="items")
+
+
+class VisitorSession(Base):
+    __tablename__ = "visitor_sessions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    session_uuid = Column(String, unique=True, index=True, nullable=False)
+    customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True)
+    ip_address = Column(String, nullable=True)
+    user_agent = Column(Text, nullable=True)
+    started_at = Column(DateTime, default=datetime.datetime.utcnow)
+    is_abandoned_cart = Column(Boolean, default=False)
+
+
+class VisitorEvent(Base):
+    __tablename__ = "visitor_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(Integer, ForeignKey("visitor_sessions.id", ondelete="CASCADE"), nullable=False)
+    event_type = Column(String, nullable=False)  # PAGE_VIEW, PRODUCT_VIEW, ADD_TO_CART, CHECKOUT_INITIATED
+    event_data = Column(JSON, default=dict)
+    timestamp = Column(DateTime, default=datetime.datetime.utcnow)
+
+
+class CookieConsent(Base):
+    __tablename__ = "cookie_consents"
+
+    id = Column(Integer, primary_key=True, index=True)
+    session_uuid = Column(String, index=True, nullable=False)
+    analytics_consent = Column(Boolean, default=False)
+    marketing_consent = Column(Boolean, default=False)
+    updated_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+
+class Invoice(Base):
+    __tablename__ = "invoices"
+
+    id = Column(Integer, primary_key=True, index=True)
+    invoice_number = Column(String, unique=True, index=True, nullable=False)
+    order_id = Column(Integer, ForeignKey("orders.id"), nullable=False)
+    pdf_path = Column(String, nullable=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+    order = relationship("Order", back_populates="invoice")
+
+
+class UserRole(Base):
+    __tablename__ = "user_roles"
+
+    id = Column(Integer, primary_key=True, index=True)
+    username = Column(String, unique=True, index=True, nullable=False)
+    role = Column(String, nullable=False)  # Super Admin, Admin, Inventory Manager, Sales Manager, Accountant, Staff
+    permissions = Column(JSON, default=list)

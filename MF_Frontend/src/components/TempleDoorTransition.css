@@ -1,16 +1,16 @@
 
 .temple-transition-overlay {
-  position: fixed;
-  z-index: 99999;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
+  --swing: 110deg;
 
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
   background: transparent;
   pointer-events: auto;
   isolation: isolate;
-
   transition: opacity 470ms ease-out;
 }
 
@@ -19,232 +19,76 @@
   pointer-events: none;
 }
 
-.doors-container {
+.doorway {
   position: absolute;
   inset: 0;
-
-  display: flex;
   width: 100%;
   height: 100%;
-
-  overflow: hidden;
+  display: flex;
+  perspective: 125cqw;
+  perspective-origin: 50% 50%;
   transform-style: preserve-3d;
+  container-type: size;
 }
-
-/* Individual door panels */
 
 .door-panel {
   position: relative;
-
   flex: 0 0 50%;
   width: 50%;
-  min-width: 0;
   height: 100%;
-
-  box-sizing: border-box;
   overflow: hidden;
-
-  background:
-    linear-gradient(
-      90deg,
-      #52320c,
-      #b17b27 25%,
-      #d5a84f 50%,
-      #94601d 80%,
-      #42280b
-    );
-
   transform-style: preserve-3d;
   backface-visibility: hidden;
-
-  will-change: transform;
-
+  will-change: transform, filter;
   transition:
-    transform 1850ms cubic-bezier(0.22, 0.72, 0.18, 1);
+    transform 1900ms cubic-bezier(0.22, 0.72, 0.18, 1),
+    filter 1900ms ease-in;
 }
 
+.door-panel.left  { transform-origin: left center; }
+.door-panel.right { transform-origin: right center; }
 
-/* =========================================
-   ANIMATION A — TRADITIONAL TEMPLE HINGES
-   ========================================= */
-
-.temple-transition-overlay.mode-hinge {
-  perspective: 2200px;
-  perspective-origin: 50% 50%;
-}
-
-.temple-transition-overlay.mode-hinge .door-panel {
-  transition:
-    transform 2200ms cubic-bezier(0.42, 0, 0.2, 1),
-    filter 2200ms ease,
-    box-shadow 2200ms ease;
-}
-
-/* =========================================
-   ANIMATION B — CINEMATIC OPENING
-   ========================================= */
-
-.temple-transition-overlay.mode-cinematic {
-  perspective: 1250px;
-  perspective-origin: 50% 50%;
-}
-
-.temple-transition-overlay.mode-cinematic .door-panel {
-  transition:
-    transform 2600ms cubic-bezier(0.55, 0.05, 0.25, 1),
-    filter 2600ms ease,
-    box-shadow 2600ms ease;
-}
-
-/* =========================================
-   TRADITIONAL HINGE MOVEMENT
-   ========================================= */
-
-.temple-transition-overlay.mode-hinge.opening
-.door-panel.left {
-  transform: rotateY(-105deg);
-  filter: brightness(0.82);
-}
-
-.temple-transition-overlay.mode-hinge.opening
-.door-panel.right {
-  transform: rotateY(105deg);
-  filter: brightness(0.82);
-}
-
-/* =========================================
-   CINEMATIC MOVEMENT
-   ========================================= */
-
-.temple-transition-overlay.mode-cinematic.opening
-.door-panel.left {
-  transform: rotateY(-115deg);
-  filter: brightness(0.68);
-}
-
-.temple-transition-overlay.mode-cinematic.opening
-.door-panel.right {
-  transform: rotateY(115deg);
-  filter: brightness(0.68);
-}
-
-/* Actual photographic door artwork */
-
+/* Leaf PNGs are pre-trimmed, so they fill the panel exactly */
 .door-artwork {
   position: absolute;
   inset: 0;
-
-  display: block;
   width: 100%;
   height: 100%;
-
-  object-fit: cover;
-  object-position: center;
-
-  user-select: none;
+  object-fit: fill;
   pointer-events: none;
-
-  filter:
-    drop-shadow(0 3px 8px rgba(25, 12, 2, 0.45));
+  user-select: none;
 }
 
-/* Physical door edges */
-
-.door-panel.left {
-  transform-origin: left center;
-
-  border-right: 7px solid #49300e;
-
-  box-shadow:
-    inset -16px 0 24px rgba(24, 12, 2, 0.55),
-    inset 0 0 30px rgba(24, 12, 2, 0.25),
-    5px 0 12px rgba(0, 0, 0, 0.35);
-}
-
-.door-panel.right {
-  transform-origin: right center;
-
-  border-left: 7px solid #49300e;
-
-  box-shadow:
-    inset 16px 0 24px rgba(24, 12, 2, 0.55),
-    inset 0 0 30px rgba(24, 12, 2, 0.25),
-    -5px 0 12px rgba(0, 0, 0, 0.35);
-}
-
-/* Door handles */
-
+/* Handles scale with the frame */
 .door-handle {
   position: absolute;
-  z-index: 5;
-
+  z-index: 4;
   top: 50%;
-
-  width: 15px;
-  height: 76px;
-
-  border: 2px solid #57370d;
+  width: 0.85cqw;
+  height: 5cqw;
+  border: max(1px, 0.14cqw) solid #57370d;
   border-radius: 10px;
-
-  background: linear-gradient(
-    90deg,
-    #714710,
-    #e5b952 30%,
-    #fff0ad 48%,
-    #c18b29 75%,
-    #59360b
-  );
-
+  background: linear-gradient(90deg, #714710, #e5b952 30%, #fff0ad 48%, #c18b29 75%, #59360b);
   box-shadow:
-    0 0 0 2px rgba(247, 207, 117, 0.8),
-    2px 5px 10px rgba(0, 0, 0, 0.65),
+    0 0 0 2px rgba(247, 207, 117, 0.65),
+    2px 5px 10px rgba(0, 0, 0, 0.55),
     inset 0 0 5px rgba(255, 247, 211, 0.8);
-
-  transform: translateY(-50%) translateZ(12px);
+  transform: translateY(-50%) translateZ(10px);
 }
+.door-panel.left  .door-handle { right: 4%; }
+.door-panel.right .door-handle { left: 4%; }
 
-.door-panel.left .door-handle {
-  right: 6%;
+/* Opening: leaves swing inward, away from the viewer */
+.temple-transition-overlay.opening .door-panel.left {
+  transform: rotateY(var(--swing));
+  filter: brightness(0.55);
 }
-
-.door-panel.right .door-handle {
-  left: 6%;
+.temple-transition-overlay.opening .door-panel.right {
+  transform: rotateY(calc(var(--swing) * -1));
+  filter: brightness(0.55);
 }
-
-/* Outward opening animation */
-
-/* Mobile */
-
-@media (max-width: 600px) {
-  .temple-transition-overlay {
-    perspective: 1100px;
-  }
-
-  .door-panel {
-    flex-basis: 50%;
-    width: 50%;
-  }
-
-  .door-panel.left {
-    border-right-width: 4px;
-  }
-
-  .door-panel.right {
-    border-left-width: 4px;
-  }
-
-  .door-handle {
-    width: 10px;
-    height: 54px;
-  }
-}
-
-/* Reduced motion */
 
 @media (prefers-reduced-motion: reduce) {
   .door-panel,
-  .temple-transition-overlay {
-    transition-duration: 1ms;
-    transition-delay: 0ms;
-  }
+  .temple-transition-overlay { transition-duration: 1ms; }
 }

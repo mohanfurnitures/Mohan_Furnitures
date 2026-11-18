@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.payments import create_razorpay_order, verify_razorpay_signature, RAZORPAY_KEY_ID
 from app.db.database import engine, get_db
@@ -21,6 +21,22 @@ from app.auth import (
     ADMIN_PASSWORD_HASH,
     Token
 )
+from app.api.variants import router as variants_router
+
+from app.api.inventory import router as inventory_router
+
+from app.api.orders import router as orders_router
+from app.api.customers import router as customers_router
+from app.api.visitor import router as visitor_router
+from app.api.reports import router as reports_router
+
+
+
+app.include_router(reports_router)
+app.include_router(visitor_router)
+app.include_router(customers_router)
+app.include_router(orders_router)
+app.include_router(inventory_router)
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 UPLOAD_DIR = os.path.join(STATIC_DIR, "uploads")
@@ -55,6 +71,7 @@ models.Base.metadata.create_all(bind=engine)
 
 # 2. CREATE THE FASTAPI APP INSTANCE FIRST
 app = FastAPI(title="Mohan Furnitures API")
+app.include_router(variants_router)
 
 # 3. Add CORS Middleware
 app.add_middleware(
@@ -89,7 +106,41 @@ async def upload_image(file: UploadFile = File(...)):
 
 @app.get("/api/products")
 def get_products(db: Session = Depends(get_db)):
-    return db.query(models.Product).all()
+    products = (
+        db.query(models.Product)
+        .options(selectinload(models.Product.variants))
+        .all()
+    )
+    return [
+        {
+            "id": product.id,
+            "product_code": product.product_code,
+            "title": product.title,
+            "name": product.title,
+            "category": product.category,
+            "price": product.price,
+            "description": product.description,
+            "image_url": product.image_url,
+            "in_stock": product.in_stock,
+            "view_images": product.view_images,
+            "open_door_image": product.open_door_image,
+            "variants": [
+                {
+                    "id": variant.id,
+                    "sku": variant.sku,
+                    "wood_type": variant.wood_type,
+                    "wood_finish": variant.wood_finish,
+                    "colour": variant.colour,
+                    "dimensions": variant.dimensions,
+                    "price": variant.price,
+                    "stock_quantity": variant.stock_quantity,
+                    "variant_images": variant.variant_images,
+                }
+                for variant in product.variants
+            ],
+        }
+        for product in products
+    ]
 
 @app.post("/api/products")
 def create_product(

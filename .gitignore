@@ -58,15 +58,30 @@ env/
 .env
 .env.local
 .env.*.local
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
+*.p12
+*.pfx
+**/secrets/
+**/credentials/
+
+# Local database files and dumps
+*.db
+*.sqlite
+*.sqlite3
+*.sql.dump
 
 # FastAPI / Uvicorn local logs
 *.log
 logs/
 
-# Uploaded product images stored locally in backend static folders
-# (Uncomment the line below if you don't want uploaded product images tracked in git)
-# backend/static/uploads/*
-# !backend/static/uploads/.gitkeep
+# Large local catalog PDFs and generated product media
+MF_Backend/*.pdf
+MF_Backend/app/static/images/products/
+MF_Backend/app/static/uploads/
 
 
 # ==========================================

@@ -53,7 +53,9 @@ export default function App() {
   return (
     <>
       {currentPage}
-      <TempleDoorTransition key={transitionTriggerKey} triggerKey={transitionTriggerKey} />
+      {!isAdminRoute && (
+        <TempleDoorTransition key={transitionTriggerKey} triggerKey={transitionTriggerKey} />
+      )}
     </>
   );
 }

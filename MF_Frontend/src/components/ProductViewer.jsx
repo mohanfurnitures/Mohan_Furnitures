@@ -266,6 +266,28 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
     image.src = FALLBACK_IMAGE;
   };
 
+  // Inside ProductViewer component, add variant state:
+const variants = product.variants || [];
+const [selectedVariant, setSelectedVariant] = useState(variants[0] || null);
+
+// When rendering finish/variant options:
+{variants.length > 0 && (
+  <div className="finish-selector">
+    <label>Select Finish & Wood Configuration</label>
+    <div className="finish-pills">
+      {variants.map((v) => (
+        <button
+          key={v.id}
+          type="button"
+          className={`finish-pill ${selectedVariant?.id === v.id ? 'active' : ''}`}
+          onClick={() => setSelectedVariant(v)}
+        >
+          {v.wood_type ? `${v.wood_type} - ` : ''}{v.wood_finish || v.colour || `SKU: ${v.sku}`} (₹{v.price?.toLocaleString('en-IN')})
+        </button>
+      ))}
+    </div>
+  </div>
+)}
   const currentSlide = Math.min(activeSlide, galleryImages.length - 1);
   const baseImage = galleryImages[currentSlide];
   const resolvedOpenDoorImage =
@@ -378,6 +400,17 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
                         '--zoom-factor': isZoomed ? zoomLevel / 100 : 1,
                       }}
                     >
+                      <img
+                        src={baseImage || FALLBACK_IMAGE}
+                        alt=""
+                        aria-hidden="true"
+                        draggable={false}
+                        className="product-interactive-img"
+                        style={{
+                          '--zoom-factor': 1,
+                          transformOrigin: `${zoomPos.x}% ${zoomPos.y}%`,
+                        }}
+                      />
                       <div
                         className="inner-sanctum-bg"
                         aria-hidden="true"
