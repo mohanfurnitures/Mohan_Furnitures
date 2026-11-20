@@ -21,8 +21,7 @@ export default function AdminDashboard({ token, onSwitchToStorefront }) {
   const [submitting, setSubmitting] = useState(false);
   const [editingProductId, setEditingProductId] = useState(null);
 
-  const getAuthToken = () => token || localStorage.getItem('admin_token') || localStorage.getItem('token') || '';
-
+const getAuthToken = () => token || localStorage.getItem('admin_token') || localStorage.getItem('token') || '';
   const fetchData = async () => {
     try {
       const headers = { Authorization: `Bearer ${getAuthToken()}` };

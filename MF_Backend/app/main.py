@@ -21,59 +21,40 @@ from app.auth import (
     ADMIN_PASSWORD_HASH,
     Token
 )
+
+# ERP Routers
 from app.api.variants import router as variants_router
-
 from app.api.inventory import router as inventory_router
-
 from app.api.orders import router as orders_router
 from app.api.customers import router as customers_router
 from app.api.visitor import router as visitor_router
 from app.api.reports import router as reports_router
 
-
-
-app.include_router(reports_router)
-app.include_router(visitor_router)
-app.include_router(customers_router)
-app.include_router(orders_router)
-app.include_router(inventory_router)
-
-STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+# Directories and Configuration
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+STATIC_DIR = os.path.join(os.path.dirname(BASE_DIR), "static")
 UPLOAD_DIR = os.path.join(STATIC_DIR, "uploads")
-ALLOWED_IMAGE_EXTENSIONS = {
-    ".avif",
-    ".bmp",
-    ".gif",
-    ".jpeg",
-    ".jpg",
-    ".png",
-    ".tif",
-    ".tiff",
-    ".webp",
-}
-logger = logging.getLogger(__name__)
 
+os.makedirs(STATIC_DIR, exist_ok=True)
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
+ALLOWED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".avif"}
 
-def remove_uploaded_files(file_paths: List[str]) -> None:
-    for file_path in file_paths:
+def remove_uploaded_files(file_paths: List[str]):
+    for path in file_paths:
         try:
-            os.remove(file_path)
-        except FileNotFoundError:
-            continue
-        except OSError:
-            logger.exception("Could not remove uploaded file after a failed product creation")
+            if os.path.exists(path):
+                os.remove(path)
+        except Exception as e:
+            logging.error(f"Failed to remove file {path}: {e}")
 
-
-# 1. Initialize DB tables
+# Create database tables
 models.Base.metadata.create_all(bind=engine)
 
-# 2. CREATE THE FASTAPI APP INSTANCE FIRST
+# CREATE THE FASTAPI APP INSTANCE
 app = FastAPI(title="Mohan Furnitures API")
-app.include_router(variants_router)
 
-# 3. Add CORS Middleware
+# Add CORS Middleware
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
@@ -82,10 +63,18 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# 4. Mount static images directory
+# Mount Static Files (Once)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
-# 5. Routes
+# Register all ERP routers
+app.include_router(variants_router)
+app.include_router(inventory_router)
+app.include_router(orders_router)
+app.include_router(customers_router)
+app.include_router(visitor_router)
+app.include_router(reports_router)
+
+# Routes
 @app.post("/api/auth/token", response_model=Token)
 async def login_for_access_token(form_data: OAuth2PasswordRequestForm = Depends()):
     if form_data.username != ADMIN_USERNAME or not verify_password(form_data.password, ADMIN_PASSWORD_HASH):

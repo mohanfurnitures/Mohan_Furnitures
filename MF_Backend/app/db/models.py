@@ -7,6 +7,7 @@ class Product(Base):
     __tablename__ = "products"
 
     id = Column(Integer, primary_key=True, index=True)
+    zoho_item_id = Column(String, unique=True, index=True, nullable=True)
     product_code = Column(String, unique=True, index=True, nullable=True)
     title = Column(String, index=True)
     category = Column(String, index=True)
@@ -16,10 +17,7 @@ class Product(Base):
     in_stock = Column(Boolean, default=True)
     view_images = Column(JSON, default=list)
     open_door_image = Column(String, nullable=True)
-
-    variants = relationship("ProductVariant", back_populates="product", cascade="all, delete-orphan")
-    inventory_items = relationship("InventoryItem", back_populates="product", cascade="all, delete-orphan")
-
+    zoho_item_id = Column(String, unique=True, index=True, nullable=True)
 
 class ProductVariant(Base):
     __tablename__ = "product_variants"

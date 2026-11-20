@@ -8,6 +8,7 @@ cffi==2.1.1
 charset-normalizer==3.5.2
 click==8.5.1
 cryptography==50.0.2
+dotenv==0.9.9
 ecdsa==0.19.2
 fastapi==0.162.2
 h11==0.16.0
@@ -24,6 +25,7 @@ pycparser==3.12
 pydantic==2.14.3
 pydantic_core==2.50.4
 pymupdf==1.28.2
+python-dotenv==1.2.4
 python-jose==3.5.0
 python-multipart==0.0.33
 razorpay==2.0.1
