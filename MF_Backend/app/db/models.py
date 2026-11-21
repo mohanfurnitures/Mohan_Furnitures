@@ -1,5 +1,5 @@
 import datetime
-from sqlalchemy import Column, Integer, String, Float, Boolean, ForeignKey, DateTime, Text, JSON
+from sqlalchemy import Column, Integer, String, Float, Boolean, ForeignKey, DateTime, Text, JSON, false
 from sqlalchemy.orm import relationship
 from app.db.database import Base
 
@@ -15,10 +15,12 @@ class Product(Base):
     description = Column(Text, nullable=True)
     image_url = Column(String, nullable=True)
     in_stock = Column(Boolean, default=True)
+    hidden = Column(Boolean, default=False, server_default=false(), nullable=False)
     view_images = Column(JSON, default=list)
     open_door_image = Column(String, nullable=True)
-    zoho_item_id = Column(String, unique=True, index=True, nullable=True)
 
+    variants = relationship("ProductVariant", back_populates="product", cascade="all, delete-orphan")
+    inventory_items = relationship("InventoryItem", back_populates="product", cascade="all, delete-orphan")
 class ProductVariant(Base):
     __tablename__ = "product_variants"
 

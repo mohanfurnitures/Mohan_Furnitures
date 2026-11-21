@@ -1,8 +1,11 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import './ProductViewer.css';
 
-const STATIC_ORIGIN = 'http://127.0.0.1:8000';
+const STATIC_ORIGIN = (
+  import.meta.env?.VITE_API_URL || 'http://127.0.0.1:8000'
+).replace(/\/+$/, '');
 const FALLBACK_IMAGE = `${STATIC_ORIGIN}/static/Sofa1.jpeg`;
+
 const createProductViewState = (product) => ({
   product,
   activeSlide: 0,
@@ -11,6 +14,7 @@ const createProductViewState = (product) => ({
   rotationAngle: 0,
   is360Mode: false,
 });
+
 const PRODUCT_IMAGE_FIELDS = [
   'view_images',
   'images',
@@ -20,6 +24,7 @@ const PRODUCT_IMAGE_FIELDS = [
   'photo',
   'thumbnail',
 ];
+
 const NESTED_IMAGE_FIELDS = [
   'url',
   'src',
@@ -70,6 +75,7 @@ const getProductImages = (product) => {
 
 export default function ProductViewer({ product, onClose, onAddToCart }) {
   const galleryImages = getProductImages(product);
+  const variants = Array.isArray(product?.variants) ? product.variants : [];
 
   const [productViewState, setProductViewState] = useState(() => createProductViewState(product));
   const viewState =
@@ -89,6 +95,7 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
       return { ...current, ...changes, product };
     });
   };
+
   const setActiveSlide = (value) =>
     updateProductView((current) => ({
       activeSlide:
@@ -115,10 +122,18 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
   const startXRef = useRef(0);
   const didSwipeRef = useRef(false);
 
-  // Interactive Feature States
+  // Interactive & Variant States
   const [isDoorsOpen, setIsDoorsOpen] = useState(false);
   const [isChairPulledOut, setIsChairPulledOut] = useState(false);
   const [selectedFinish, setSelectedFinish] = useState('Natural');
+  const [selectedVariant, setSelectedVariant] = useState(variants[0] || null);
+
+  useEffect(() => {
+    setIsDoorsOpen(false);
+    setIsChairPulledOut(false);
+    setSelectedFinish('Natural');
+    setSelectedVariant(Array.isArray(product?.variants) && product.variants.length > 0 ? product.variants[0] : null);
+  }, [product]);
 
   // Slide Navigation
   const nextSlide = (e) => {
@@ -178,13 +193,13 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
           const current =
             previous.product === product ? previous : createProductViewState(product);
           const activeIndex = Math.min(current.activeSlide, galleryImages.length - 1);
-          const activeSlide =
+          const nextIdx =
             e.key === 'ArrowRight'
               ? (activeIndex + 1) % galleryImages.length
               : (activeIndex - 1 + galleryImages.length) % galleryImages.length;
           return {
             ...current,
-            activeSlide,
+            activeSlide: nextIdx,
             isZoomed: false,
             zoomLevel: 100,
             rotationAngle: 0,
@@ -198,7 +213,7 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [galleryImages.length, onClose, product, is360Mode]);
 
-  // Pointer Swipe / 360 Turntable Drag Handlers with Smooth Glide
+  // Pointer Swipe / 360 Turntable Drag Handlers
   const handlePointerDown = (e) => {
     if (isZoomed || (e.target instanceof Element && e.target.closest('button'))) return;
     didSwipeRef.current = false;
@@ -212,7 +227,6 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
     const deltaX = e.clientX - startXRef.current;
 
     if (is360Mode) {
-      // Adjust sensitivity threshold for a smoother, animated rotational glide
       if (Math.abs(deltaX) > 12) {
         if (deltaX > 0) {
           setActiveSlide((prev) => (prev - 1 + galleryImages.length) % galleryImages.length);
@@ -266,43 +280,48 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
     image.src = FALLBACK_IMAGE;
   };
 
-  // Inside ProductViewer component, add variant state:
-const variants = product.variants || [];
-const [selectedVariant, setSelectedVariant] = useState(variants[0] || null);
+  if (!product) return null;
 
-// When rendering finish/variant options:
-{variants.length > 0 && (
-  <div className="finish-selector">
-    <label>Select Finish & Wood Configuration</label>
-    <div className="finish-pills">
-      {variants.map((v) => (
-        <button
-          key={v.id}
-          type="button"
-          className={`finish-pill ${selectedVariant?.id === v.id ? 'active' : ''}`}
-          onClick={() => setSelectedVariant(v)}
-        >
-          {v.wood_type ? `${v.wood_type} - ` : ''}{v.wood_finish || v.colour || `SKU: ${v.sku}`} (₹{v.price?.toLocaleString('en-IN')})
-        </button>
-      ))}
-    </div>
-  </div>
-)}
+  const productTitle = product.title || product.name || 'Mohan Furnitures Item';
+  const displaySku =
+    selectedVariant?.sku || product.product_code || product.sku || 'MF-SKU-001';
+  const displayPrice = Number(selectedVariant?.price ?? product.price ?? 0);
+
+  const isOutOfStock =
+    product.in_stock === false ||
+    (selectedVariant &&
+      selectedVariant.stock_quantity !== undefined &&
+      Number(selectedVariant.stock_quantity) <= 0);
+
   const currentSlide = Math.min(activeSlide, galleryImages.length - 1);
   const baseImage = galleryImages[currentSlide];
   const resolvedOpenDoorImage =
     resolveImageUrl(product?.open_door_image) ||
     (galleryImages.length > 1 ? galleryImages[1] : baseImage);
   const hasSeparateOpenDoorImage = resolvedOpenDoorImage !== baseImage;
-  // Check if product is a Pooja Mandir (supports category or name matching)
+
   const isPoojaMandir =
     (product?.category || '').toLowerCase().includes('pooja') ||
-    (product?.name || '').toLowerCase().includes('pooja') ||
-    (product?.title || '').toLowerCase().includes('pooja');
+    productTitle.toLowerCase().includes('pooja');
   const isChairOrTable =
-    (product?.name || '').toLowerCase().includes('chair') ||
-    (product?.name || '').toLowerCase().includes('table') ||
-    (product?.title || '').toLowerCase().includes('table');
+    productTitle.toLowerCase().includes('chair') ||
+    productTitle.toLowerCase().includes('table');
+
+  const handleConfirmAddToCart = () => {
+    if (isOutOfStock) return;
+    if (onAddToCart) {
+      onAddToCart({
+        ...product,
+        title: productTitle,
+        name: productTitle,
+        price: displayPrice,
+        product_code: displaySku,
+        selectedVariant,
+        selectedFinish,
+      });
+    }
+    onClose();
+  };
 
   return (
     <div className="viewer-overlay" onClick={onClose}>
@@ -317,7 +336,6 @@ const [selectedVariant, setSelectedVariant] = useState(variants[0] || null);
             <div
               className={`gallery-main-row ${galleryImages.length <= 1 ? 'single-image' : ''}`}
             >
-              {/* Vertical Thumbnail Rail (Desktop) */}
               {galleryImages.length > 1 && (
                 <div className="thumbnail-rail">
                   {galleryImages.map((imgSrc, idx) => (
@@ -326,9 +344,7 @@ const [selectedVariant, setSelectedVariant] = useState(variants[0] || null);
                       className={`thumb-btn ${currentSlide === idx && !is360Mode ? 'active' : ''}`}
                       type="button"
                       aria-label={`Show image ${idx + 1} of ${galleryImages.length}`}
-                      onClick={() => {
-                        selectSlide(idx);
-                      }}
+                      onClick={() => selectSlide(idx)}
                     >
                       <img
                         src={imgSrc}
@@ -341,19 +357,21 @@ const [selectedVariant, setSelectedVariant] = useState(variants[0] || null);
                 </div>
               )}
 
-              {/* Main Slide Stage */}
               <div
                 className={`visual-stage ${isZoomed ? 'zoomed' : ''} ${
                   isDragging ? 'is-dragging' : ''
-                } ${is360Mode ? 'turntable-active-stage' : ''}`}
+                } ${is360Mode ? 'turntable-active-stage' : ''} ${
+                  isChairPulledOut ? 'chair-pulled-out' : ''
+                }`}
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
                 onPointerUp={handlePointerUp}
                 onPointerCancel={() => setIsDragging(false)}
               >
-                {/* Mode & Slide Counter Badges */}
                 <div className="slide-counter-badge">
-                  {is360Mode ? `360° Angle ${currentSlide + 1} / ${galleryImages.length}` : `${currentSlide + 1} / ${galleryImages.length}`}
+                  {is360Mode
+                    ? `360° Angle ${currentSlide + 1} / ${galleryImages.length}`
+                    : `${currentSlide + 1} / ${galleryImages.length}`}
                 </div>
 
                 {is360Mode && (
@@ -362,7 +380,10 @@ const [selectedVariant, setSelectedVariant] = useState(variants[0] || null);
                   </div>
                 )}
 
-                {/* Left / Right Carousel Arrows */}
+                {isOutOfStock && (
+                  <div className="out-of-stock-badge">Out of Stock</div>
+                )}
+
                 {galleryImages.length > 1 && (
                   <>
                     <button type="button" className="slide-arrow left" onClick={prevSlide} aria-label="Previous image">
@@ -395,7 +416,7 @@ const [selectedVariant, setSelectedVariant] = useState(variants[0] || null);
                     <div
                       className={`temple-door-container ${isDoorsOpen ? 'doors-open' : ''}`}
                       role="img"
-                      aria-label={product?.name || 'Mohan Furnitures product'}
+                      aria-label={productTitle}
                       style={{
                         '--zoom-factor': isZoomed ? zoomLevel / 100 : 1,
                       }}
@@ -440,20 +461,20 @@ const [selectedVariant, setSelectedVariant] = useState(variants[0] || null);
                           ? resolvedOpenDoorImage || FALLBACK_IMAGE
                           : baseImage || FALLBACK_IMAGE
                       }
-                      alt={product?.name || 'Mohan Furnitures product'}
+                      alt={productTitle}
                       draggable={false}
                       loading="eager"
                       onError={handleImageError}
                       className="product-interactive-img"
                       style={{
                         '--zoom-factor': isZoomed ? zoomLevel / 100 : 1,
+                        '--rotation-angle': `${rotationAngle}deg`,
                         transformOrigin: `${zoomPos.x}% ${zoomPos.y}%`,
                       }}
                     />
                   )}
                 </div>
 
-                {/* Pagination Dots */}
                 {galleryImages.length > 1 && !is360Mode && (
                   <div className="slide-dots">
                     {galleryImages.map((_, idx) => (
@@ -506,23 +527,50 @@ const [selectedVariant, setSelectedVariant] = useState(variants[0] || null);
             </div>
           </div>
 
-          {/* Right Column: Product Details, Finishes & Actions */}
+          {/* Right Column: Product Details, Variants, Finishes & Actions */}
           <div className="viewer-details">
-            <span className="sku-badge">{product.sku || 'MF-SKU-001'}</span>
-            <h2>{product.name}</h2>
-            <p className="price">₹{product.price?.toLocaleString('en-IN')}</p>
+            <span className="sku-badge">{displaySku}</span>
+            <h2>{productTitle}</h2>
+            <p className="price">₹{displayPrice.toLocaleString('en-IN')}</p>
             <p className="description">
               {product.description ||
                 'High-grade solid wood furniture piece from the Mohan Furnitures showroom collection.'}
             </p>
 
-            {/* Teak Wood Finish Selector */}
+            {variants.length > 0 && (
+              <div className="finish-selector">
+                <label>Select Finish & Wood Configuration</label>
+                <div className="finish-pills">
+                  {variants.map((v) => {
+                    const variantOOS =
+                      v.stock_quantity !== undefined && Number(v.stock_quantity) <= 0;
+                    const variantLabel = `${v.wood_type ? `${v.wood_type} - ` : ''}${
+                      v.wood_finish || v.colour || `SKU: ${v.sku}`
+                    }`;
+                    return (
+                      <button
+                        key={v.id}
+                        type="button"
+                        disabled={variantOOS}
+                        className={`finish-pill ${selectedVariant?.id === v.id ? 'active' : ''}`}
+                        onClick={() => setSelectedVariant(v)}
+                      >
+                        {variantLabel}
+                        {v.price != null ? ` (₹${Number(v.price).toLocaleString('en-IN')})` : ''}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div className="finish-selector">
               <label>Teak finish</label>
               <div className="finish-pills">
                 {['Natural', 'Honey', 'Walnut'].map((finish) => (
                   <button
                     key={finish}
+                    type="button"
                     className={`finish-pill ${selectedFinish === finish ? 'active' : ''}`}
                     onClick={() => setSelectedFinish(finish)}
                   >
@@ -532,7 +580,6 @@ const [selectedVariant, setSelectedVariant] = useState(variants[0] || null);
               </div>
             </div>
 
-            {/* Interactive Showcase Section for Pooja Doors */}
             {(isPoojaMandir || isChairOrTable) && (
               <div className="interactive-controls">
                 <h3>Interactive Showcase</h3>
@@ -558,13 +605,12 @@ const [selectedVariant, setSelectedVariant] = useState(variants[0] || null);
             )}
 
             <button
+              type="button"
+              disabled={isOutOfStock}
               className="add-to-cart-btn"
-              onClick={() => {
-                if (onAddToCart) onAddToCart({ ...product, selectedFinish });
-                onClose();
-              }}
+              onClick={handleConfirmAddToCart}
             >
-              Add to Cart
+              {isOutOfStock ? 'Out of Stock' : 'Add to Cart'}
             </button>
 
             <div className="craft-badge">

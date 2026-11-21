@@ -1,27 +1,48 @@
+import asyncio
 import os
 import time
-import asyncio
+from typing import Any, Dict, Optional
+
 import httpx
-from typing import Dict, Any, Optional
 
 
 class ZohoBooksClient:
     def __init__(self):
-        self.client_id = os.getenv("ZOHO_CLIENT_ID")
-        self.client_secret = os.getenv("ZOHO_CLIENT_SECRET")
-        self.refresh_token = os.getenv("ZOHO_REFRESH_TOKEN")
-        self.org_id = os.getenv("ZOHO_ORG_ID")
-        self.accounts_url = os.getenv("ZOHO_ACCOUNTS_URL", "https://accounts.zoho.in")
-        self.base_url = os.getenv("ZOHO_BOOKS_BASE_URL", "https://www.zohoapis.in/books/v3")
+        self.client_id = (os.getenv("ZOHO_CLIENT_ID") or "").strip()
+        self.client_secret = (os.getenv("ZOHO_CLIENT_SECRET") or "").strip()
+        self.refresh_token = (os.getenv("ZOHO_REFRESH_TOKEN") or "").strip()
+        self.org_id = (os.getenv("ZOHO_ORG_ID") or "").strip()
+        self.accounts_url = (
+            os.getenv("ZOHO_ACCOUNTS_URL") or "https://accounts.zoho.in"
+        ).rstrip("/")
+        self.base_url = (
+            os.getenv("ZOHO_BOOKS_BASE_URL") or "https://www.zohoapis.in/books/v3"
+        ).rstrip("/")
 
         self._access_token: Optional[str] = None
         self._expires_at: float = 0.0
         self._lock = asyncio.Lock()
 
+    def _validate_config(self) -> None:
+        missing = [
+            name
+            for name, val in [
+                ("ZOHO_CLIENT_ID", self.client_id),
+                ("ZOHO_CLIENT_SECRET", self.client_secret),
+                ("ZOHO_REFRESH_TOKEN", self.refresh_token),
+                ("ZOHO_ORG_ID", self.org_id),
+            ]
+            if not val
+        ]
+        if missing:
+            raise RuntimeError(
+                f"Missing required Zoho Books environment variables: {', '.join(missing)}"
+            )
+
     async def get_access_token(self, force_refresh: bool = False) -> str:
         """Returns a valid access token, refreshing it if expired or missing."""
+        self._validate_config()
         async with self._lock:
-            # Refresh if forced or within 5 minutes (300s) of expiry
             if (
                 not force_refresh
                 and self._access_token
@@ -61,7 +82,7 @@ class ZohoBooksClient:
         token = await self.get_access_token()
         url = f"{self.base_url}/{endpoint.lstrip('/')}"
 
-        query_params = {"organization_id": self.org_id}
+        query_params: Dict[str, Any] = {"organization_id": self.org_id}
         if params:
             query_params.update(params)
 
@@ -80,7 +101,6 @@ class ZohoBooksClient:
                 headers=headers,
             )
 
-            # Retry once if token was invalidated early
             if response.status_code == 401:
                 token = await self.get_access_token(force_refresh=True)
                 headers["Authorization"] = f"Zoho-oauthtoken {token}"
@@ -98,3 +118,7 @@ class ZohoBooksClient:
 
 # Singleton instance to import across your FastAPI routers & background workers
 zoho_client = ZohoBooksClient()
+
+async def get_valid_access_token(force_refresh: bool = False) -> str:
+    """Backward-compatible wrapper around zoho_client.get_access_token()."""
+    return await zoho_client.get_access_token(force_refresh=force_refresh)

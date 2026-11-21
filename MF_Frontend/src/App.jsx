@@ -1,12 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Storefront from './components/Storefront';
 import AddProductForm from './components/AdminDashboard';
-import AdminLogin from './components/AdminLogin';
 import TempleDoorTransition from './components/TempleDoorTransition';
 
 export default function App() {
   const [isAdminRoute, setIsAdminRoute] = useState(window.location.hash === '#admin');
-  const [token, setToken] = useState(localStorage.getItem('admin_token') || '');
+  const [token, setToken] = useState(
+    localStorage.getItem('admin_token') || localStorage.getItem('token') || '',
+  );
 
   useEffect(() => {
     const handleHashChange = () => {
@@ -19,32 +20,31 @@ export default function App() {
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, [isAdminRoute]);
 
-  const handleLoginSuccess = (newToken) => {
+  const handleLoginSuccess = useCallback((newToken) => {
     localStorage.setItem('admin_token', newToken);
     setToken(newToken);
-  };
+  }, []);
 
-  const handleSwitchToStore = () => {
+  const handleSwitchToStore = useCallback(() => {
     setIsAdminRoute(false);
     if (window.location.hash) window.location.hash = '';
-  };
+  }, []);
 
-  const handleLogout = () => {
+  const handleLogout = useCallback(() => {
     localStorage.removeItem('admin_token');
+    localStorage.removeItem('token');
     setToken('');
-    handleSwitchToStore();
-  };
+  }, []);
 
   const currentPage = isAdminRoute
-    ? token
-      ? (
-        <AddProductForm
-          token={token}
-          onSwitchToStore={handleSwitchToStore}
-          onLogout={handleLogout}
-        />
-      )
-      : <AdminLogin onLoginSuccess={handleLoginSuccess} onSwitchToStore={handleSwitchToStore} />
+    ? (
+      <AddProductForm
+        token={token}
+        onLoginSuccess={handleLoginSuccess}
+        onLogout={handleLogout}
+        onSwitchToStorefront={handleSwitchToStore}
+      />
+    )
     : <Storefront />;
   const currentRoute = isAdminRoute ? 'admin' : 'store';
   const isAdminLoggedIn = Boolean(token);

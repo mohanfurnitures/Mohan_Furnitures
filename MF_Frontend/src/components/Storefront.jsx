@@ -4,12 +4,47 @@ import logoImg from '../assets/MohanFurnituresLogoV2.png';
 import ProductViewer from './ProductViewer';
 import './Storefront.css';
 
+const API_ORIGIN = (
+  import.meta.env?.VITE_API_URL || 'http://127.0.0.1:8000'
+).replace(/\/+$/, '');
+const FALLBACK_IMG = `${API_ORIGIN}/static/Sofa1.jpeg`;
+
+const resolveStoreImage = (imageUrl) => {
+  if (!imageUrl || typeof imageUrl !== 'string') return FALLBACK_IMG;
+  const trimmed = imageUrl.trim();
+  if (/^(?:https?:\/\/|blob:|data:|\/\/)/i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith('/')) return `${API_ORIGIN}${trimmed}`;
+  return `${API_ORIGIN}/${trimmed}`;
+};
+
+const getCartItemKey = (item) =>
+  `${item.id}-${item.selectedVariant?.id ?? 'base'}-${item.selectedFinish ?? ''}`;
+
+const inferCategory = (product) => {
+  const rawCat = (product.category || '').trim();
+  if (rawCat && rawCat.toLowerCase() !== 'general') {
+    return rawCat;
+  }
+
+  const text = `${product.title || ''} ${product.product_code || ''} ${product.description || ''}`.toLowerCase();
+
+  if (/\bmandir\b|\bpooja\b|\bpadi\b|\bgolu\b/.test(text)) return 'Pooja Mandir';
+  if (/\bsofa\b|\bsettee\b|\blounger\b|\brecliner\b|\bwsof\b/.test(text)) return 'Sofas';
+  if (/\bdining\b|\btable\b/.test(text)) return 'Dining Tables';
+  if (/\bwardrobe\b|\balmirah\b|\bcupboard\b|\b2dw\b|\b3dw\b/.test(text)) return 'Wardrobes';
+  if (/\bcot\b|\bbed\b|\bking\b|\bqueen\b/.test(text)) return 'Cots & Beds';
+  if (/\bdressing\b|\bmirror\b/.test(text)) return 'Dressing Tables';
+  if (/\boffice\b|\bdesk\b|\bchair\b|\bworkstation\b/.test(text)) return 'Office Furniture';
+
+  return 'General';
+};
+
 export default function Storefront() {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
-  
+
   // Cart & Drawer State
   const [cart, setCart] = useState([]);
   const [isCartOpen, setIsCartOpen] = useState(false);
@@ -20,6 +55,8 @@ export default function Storefront() {
   // Checkout Flow State
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [checkoutStep, setCheckoutStep] = useState(1); // 1: Form, 2: Success
+  const [orderRef, setOrderRef] = useState('');
+  const [submittingCheckout, setSubmittingCheckout] = useState(false);
   const [customerInfo, setCustomerInfo] = useState({ name: '', phone: '', address: '' });
 
   const categories = [
@@ -30,13 +67,14 @@ export default function Storefront() {
     'Wardrobes',
     'Cots & Beds',
     'Dressing Tables',
-    'Office Furniture'
+    'Office Furniture',
+    'General',
   ];
 
   useEffect(() => {
     API.get('/api/products')
       .then((res) => {
-        setProducts(res.data || []);
+        setProducts(Array.isArray(res.data) ? res.data : res.data?.items || []);
         setLoading(false);
       })
       .catch((err) => {
@@ -47,58 +85,114 @@ export default function Storefront() {
 
   // Filter products based on category and search query
   const filteredProducts = products.filter((p) => {
-    const matchesCat = selectedCategory === 'All' || p.category === selectedCategory;
-    const matchesSearch = p.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
-                          (p.product_code && p.product_code.toLowerCase().includes(searchQuery.toLowerCase())) ||
-                          (p.description && p.description.toLowerCase().includes(searchQuery.toLowerCase()));
+    const matchesCat =
+      selectedCategory === 'All' ||
+      inferCategory(p).toLowerCase() === selectedCategory.toLowerCase();
+    const q = searchQuery.toLowerCase();
+    const title = (p.title || p.name || '').toLowerCase();
+    const code = (p.product_code || p.sku || '').toLowerCase();
+    const desc = (p.description || '').toLowerCase();
+    const matchesSearch = !q || title.includes(q) || code.includes(q) || desc.includes(q);
     return matchesCat && matchesSearch;
   });
 
-  const addToCart = (product, e) => {
+  const addToCart = (productOrItem, e) => {
     if (e) e.stopPropagation();
+    if (!productOrItem || productOrItem.in_stock === false) return;
+
+    const unitPrice = Number(
+      productOrItem.selectedVariant?.price ?? productOrItem.price ?? 0
+    );
+    const skuCode =
+      productOrItem.selectedVariant?.sku ||
+      productOrItem.product_code ||
+      productOrItem.sku ||
+      null;
+    const resolvedTitle = productOrItem.title || productOrItem.name || 'Furniture Item';
+
+    const normalizedItem = {
+      ...productOrItem,
+      title: resolvedTitle,
+      price: unitPrice,
+      product_code: skuCode,
+      quantity: 1,
+    };
+
     setCart((prevCart) => {
-      const existing = prevCart.find((item) => item.id === product.id);
+      const targetKey = getCartItemKey(normalizedItem);
+      const existing = prevCart.find((item) => getCartItemKey(item) === targetKey);
       if (existing) {
-        return prevCart.map((item) => 
-          item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item
+        return prevCart.map((item) =>
+          getCartItemKey(item) === targetKey
+            ? { ...item, quantity: item.quantity + 1 }
+            : item
         );
       }
-      return [...prevCart, { ...product, quantity: 1 }];
+      return [...prevCart, normalizedItem];
     });
     setIsCartOpen(true);
   };
 
-  const updateQuantity = (id, delta) => {
-    setCart((prevCart) => {
-      return prevCart.map((item) => {
-        if (item.id === id) {
-          const newQty = item.quantity + delta;
-          return newQty > 0 ? { ...item, quantity: newQty } : null;
-        }
-        return item;
-      }).filter(Boolean);
-    });
+  const updateQuantity = (itemKey, delta) => {
+    setCart((prevCart) =>
+      prevCart
+        .map((item) => {
+          if (getCartItemKey(item) === itemKey) {
+            const newQty = item.quantity + delta;
+            return newQty > 0 ? { ...item, quantity: newQty } : null;
+          }
+          return item;
+        })
+        .filter(Boolean)
+    );
   };
 
-  const cartTotal = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
-  const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+  const handleImageFallback = (e) => {
+    const img = e.currentTarget;
+    if (img.dataset.fallbackApplied) return;
+    img.dataset.fallbackApplied = 'true';
+    img.src = FALLBACK_IMG;
+  };
+
+  const cartTotal = cart.reduce(
+    (sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 1),
+    0
+  );
+  const cartCount = cart.reduce((sum, item) => sum + Number(item.quantity || 1), 0);
 
   const handleCheckoutSubmit = (e) => {
     e.preventDefault();
-    if (!customerInfo.name || !customerInfo.phone || !customerInfo.address) {
+    if (!cart.length) return;
+    if (!customerInfo.name.trim() || !customerInfo.phone.trim() || !customerInfo.address.trim()) {
       alert('Please fill in all delivery details.');
       return;
     }
     handleRazorpayPayment(customerInfo);
   };
 
-  const handleRazorpayPayment = async (customerInfo) => {
+  const handleRazorpayPayment = async (info) => {
+    if (!window.Razorpay) {
+      alert('Razorpay checkout script is still loading. Please try again in a moment.');
+      return;
+    }
+
     try {
-      const orderRes = await API.post('/api/checkout/create-order', {
-        amount: cartTotal
+      setSubmittingCheckout(true);
+      const orderRes = await API.post('/api/orders/checkout/initiate', {
+        customer_name: info.name.trim(),
+        customer_phone: info.phone.trim(),
+        shipping_address: info.address.trim(),
+        items: cart.map((item) => ({
+          product_id: item.id,
+          variant_id: item.selectedVariant?.id || null,
+          quantity: item.quantity,
+          unit_price: Number(item.price || 0),
+        })),
       });
 
-      const { razorpay_order_id, amount, currency, key_id } = orderRes.data;
+      const { order_reference, razorpay_order_id, amount, currency, key_id } = orderRes.data;
+      setOrderRef(order_reference || '');
+
       const options = {
         key: key_id,
         amount,
@@ -109,40 +203,56 @@ export default function Storefront() {
         order_id: razorpay_order_id,
         handler: async (response) => {
           try {
-            const verifyRes = await API.post('/api/checkout/verify-payment', {
+            const verifyRes = await API.post('/api/orders/checkout/verify', {
               razorpay_order_id: response.razorpay_order_id,
               razorpay_payment_id: response.razorpay_payment_id,
-              razorpay_signature: response.razorpay_signature
+              razorpay_signature: response.razorpay_signature,
             });
 
-            if (verifyRes.data.status === 'success') {
+            if (verifyRes.data?.status === 'success') {
+              if (verifyRes.data.order_reference) {
+                setOrderRef(verifyRes.data.order_reference);
+              }
               setCheckoutStep(2);
               setCart([]);
             }
           } catch (err) {
-            alert('Payment verification failed. Please contact support.');
+            console.error('Payment verification error:', err);
+            alert(
+              err.response?.data?.detail ||
+                'Payment verification failed. Please contact support.'
+            );
           }
         },
         prefill: {
-          name: customerInfo.name,
-          contact: customerInfo.phone
+          name: info.name,
+          contact: info.phone,
         },
         theme: {
-          color: '#414B32'
-        }
+          color: '#414B32',
+        },
       };
 
       const rzp = new window.Razorpay(options);
+      rzp.on('payment.failed', (resp) => {
+        console.error('Razorpay payment failed:', resp.error);
+        alert(resp.error?.description || 'Payment failed or was cancelled.');
+      });
       rzp.open();
     } catch (err) {
       console.error('Payment Error:', err);
-      alert('Could not initialize gateway. Check backend connection.');
+      alert(
+        err.response?.data?.detail ||
+          'Could not initialize gateway. Check backend connection.'
+      );
+    } finally {
+      setSubmittingCheckout(false);
     }
   };
 
   return (
     <div style={{ width: '100%', minHeight: '100vh', background: '#F7F8F6', color: '#392D23', fontFamily: "'Plus Jakarta Sans', sans-serif" }}>
-      
+
       {/* Top Header / Navbar */}
       <header className="storefront-header" style={{ background: '#FFFFFF', borderBottom: '1px solid #E5E2D9', padding: '16px 5%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', position: 'sticky', top: 0, zIndex: 1000, boxShadow: '0 4px 20px rgba(57, 45, 35, 0.03)' }}>
         <div className="storefront-brand" style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
@@ -155,17 +265,18 @@ export default function Storefront() {
 
         {/* Live Search Bar */}
         <div className="storefront-search" style={{ flex: 1, maxWidth: '450px', margin: '0 20px' }}>
-          <input 
+          <input
             type="text"
             placeholder="Search teak mandirs, sofa sets, SKUs..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            style={{ width: '100%', padding: '10px 16px', borderRadius: '25px', border: '1px solid #E5E2D9', background: '#F7F8F6', fontSize: '0.9rem', outline: 'none' }}
+            style={{ width: '100%', padding: '10px 16px', borderRadius: '25px', border: '1px solid #E5E2D9', background: '#F7F8F6', color: '#000000', WebkitTextFillColor: '#000000', fontSize: '0.9rem', outline: 'none' }}
           />
         </div>
 
         {/* Cart Trigger Button */}
-        <button 
+        <button
+          type="button"
           className="storefront-cart-button"
           onClick={() => setIsCartOpen(true)}
           style={{ background: '#414B32', color: '#FFFFFF', border: 'none', padding: '10px 20px', borderRadius: '25px', cursor: 'pointer', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.9rem', boxShadow: '0 4px 12px rgba(65, 75, 50, 0.2)' }}
@@ -194,6 +305,7 @@ export default function Storefront() {
         {categories.map((cat) => (
           <button
             key={cat}
+            type="button"
             onClick={() => setSelectedCategory(cat)}
             style={{
               background: selectedCategory === cat ? '#414B32' : '#F7F8F6',
@@ -204,7 +316,7 @@ export default function Storefront() {
               cursor: 'pointer',
               fontWeight: '600',
               fontSize: '0.85rem',
-              transition: 'all 0.2s ease'
+              transition: 'all 0.2s ease',
             }}
           >
             {cat}
@@ -220,53 +332,74 @@ export default function Storefront() {
           <div style={{ textAlign: 'center', padding: '60px', color: '#77776F', fontSize: '1.1rem' }}>No furniture pieces match your search or filter.</div>
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '30px' }}>
-            {filteredProducts.map((p) => (
-              <div 
-                key={p.id}
-                onClick={() => setSelectedProduct(p)}
-                style={{ background: '#FFFFFF', borderRadius: '12px', border: '1px solid #E5E2D9', overflow: 'hidden', cursor: 'pointer', display: 'flex', flexDirection: 'column', transition: 'transform 0.2s ease, box-shadow 0.2s ease', boxShadow: '0 4px 16px rgba(57, 45, 35, 0.04)' }}
-                onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-4px)'; e.currentTarget.style.boxShadow = '0 12px 24px rgba(57, 45, 35, 0.08)'; }}
-                onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = '0 4px 16px rgba(57, 45, 35, 0.04)'; }}
-              >
-                {/* Image Container with Consistent Ratio */}
-                <div style={{ width: '100%', height: '260px', background: '#F7F8F6', borderBottom: '1px solid #E5E2D9', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '15px', position: 'relative' }}>
-                  {p.product_code && (
-                    <span style={{ position: 'absolute', top: '12px', left: '12px', background: '#392D23', color: '#FFFFFF', fontSize: '0.7rem', fontWeight: '700', padding: '3px 8px', borderRadius: '4px' }}>
-                      {p.product_code}
-                    </span>
-                  )}
-                  <img 
-                    src={`http://127.0.0.1:8000${p.image_url}`} 
-                    alt={p.title} 
-                    style={{ width: '100%', height: '100%', objectFit: 'contain' }} 
-                  />
-                </div>
-
-                {/* Product Info */}
-                <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', flex: 1, justifyContent: 'space-between' }}>
-                  <div>
-                    <span style={{ fontSize: '0.75rem', color: '#A77B4D', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                      {p.category}
-                    </span>
-                    <h3 style={{ fontFamily: "'Playfair Display', serif", fontSize: '1.15rem', color: '#392D23', margin: '8px 0 10px 0', lineHeight: '1.4' }}>
-                      {p.title}
-                    </h3>
+            {filteredProducts.map((p) => {
+              const isOutOfStock = p.in_stock === false;
+              const productTitle = p.title || p.name || 'Furniture Piece';
+              return (
+                <div
+                  key={p.id}
+                  onClick={() => setSelectedProduct(p)}
+                  style={{ background: '#FFFFFF', borderRadius: '12px', border: '1px solid #E5E2D9', overflow: 'hidden', cursor: 'pointer', display: 'flex', flexDirection: 'column', transition: 'transform 0.2s ease, box-shadow 0.2s ease', boxShadow: '0 4px 16px rgba(57, 45, 35, 0.04)', opacity: isOutOfStock ? 0.88 : 1 }}
+                  onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-4px)'; e.currentTarget.style.boxShadow = '0 12px 24px rgba(57, 45, 35, 0.08)'; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = '0 4px 16px rgba(57, 45, 35, 0.04)'; }}
+                >
+                  {/* Image Container with Consistent Ratio */}
+                  <div style={{ width: '100%', height: '260px', background: '#F7F8F6', borderBottom: '1px solid #E5E2D9', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '15px', position: 'relative' }}>
+                    {p.product_code && (
+                      <span style={{ position: 'absolute', top: '12px', left: '12px', background: '#392D23', color: '#FFFFFF', fontSize: '0.7rem', fontWeight: '700', padding: '3px 8px', borderRadius: '4px' }}>
+                        {p.product_code}
+                      </span>
+                    )}
+                    {isOutOfStock && (
+                      <span style={{ position: 'absolute', top: '12px', right: '12px', background: '#B91C1C', color: '#FFFFFF', fontSize: '0.7rem', fontWeight: '700', padding: '3px 8px', borderRadius: '4px' }}>
+                        Out of Stock
+                      </span>
+                    )}
+                    <img
+                      src={resolveStoreImage(p.image_url)}
+                      alt={productTitle}
+                      onError={handleImageFallback}
+                      style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                    />
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '15px' }}>
-                    <span style={{ fontSize: '1.2rem', fontWeight: '700', color: '#392D23' }}>
-                      ₹{p.price.toLocaleString('en-IN')}
-                    </span>
-                    <button 
-                      onClick={(e) => addToCart(p, e)}
-                      style={{ background: '#414B32', color: '#FFFFFF', border: 'none', padding: '8px 16px', borderRadius: '6px', cursor: 'pointer', fontWeight: '600', fontSize: '0.85rem' }}
-                    >
-                      Add to Cart
-                    </button>
+                  {/* Product Info */}
+                  <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', flex: 1, justifyContent: 'space-between' }}>
+                    <div>
+                      <span style={{ fontSize: '0.75rem', color: '#A77B4D', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                        {inferCategory(p)}
+                      </span>
+                      <h3 style={{ fontFamily: "'Playfair Display', serif", fontSize: '1.15rem', color: '#392D23', margin: '8px 0 10px 0', lineHeight: '1.4' }}>
+                        {productTitle}
+                      </h3>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '15px' }}>
+                      <span style={{ fontSize: '1.2rem', fontWeight: '700', color: '#392D23' }}>
+                        ₹{Number(p.price || 0).toLocaleString('en-IN')}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={isOutOfStock}
+                        onClick={(e) => addToCart(p, e)}
+                        style={{
+                          background: isOutOfStock ? '#9CA3AF' : '#414B32',
+                          color: '#FFFFFF',
+                          border: 'none',
+                          padding: '8px 16px',
+                          borderRadius: '6px',
+                          cursor: isOutOfStock ? 'not-allowed' : 'pointer',
+                          fontWeight: '600',
+                          fontSize: '0.85rem',
+                        }}
+                      >
+                        {isOutOfStock ? 'Out of Stock' : 'Add to Cart'}
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </main>
@@ -276,8 +409,8 @@ export default function Storefront() {
           key={selectedProduct.id}
           product={selectedProduct}
           onClose={() => setSelectedProduct(null)}
-          onAddToCart={() => {
-            addToCart(selectedProduct);
+          onAddToCart={(customizedItem) => {
+            addToCart(customizedItem || selectedProduct);
             setSelectedProduct(null);
           }}
         />
@@ -287,11 +420,11 @@ export default function Storefront() {
       {isCartOpen && (
         <div style={{ position: 'fixed', top: 0, left: 0, width: '100%', height: '100%', background: 'rgba(0,0,0,0.5)', zIndex: 3000, display: 'flex', justifyContent: 'flex-end' }}>
           <div style={{ width: '100%', maxWidth: '420px', background: '#FFFFFF', height: '100%', display: 'flex', flexDirection: 'column', boxShadow: '-5px 0 30px rgba(0,0,0,0.1)' }}>
-            
+
             {/* Drawer Header */}
             <div style={{ padding: '20px 25px', borderBottom: '1px solid #E5E2D9', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: '1.3rem', margin: 0, color: '#392D23' }}>Your Shopping Cart</h2>
-              <button onClick={() => setIsCartOpen(false)} style={{ background: 'transparent', border: 'none', fontSize: '1.2rem', cursor: 'pointer' }}>✕</button>
+              <button type="button" onClick={() => setIsCartOpen(false)} style={{ background: 'transparent', border: 'none', fontSize: '1.2rem', cursor: 'pointer' }}>✕</button>
             </div>
 
             {/* Cart Items List */}
@@ -303,22 +436,37 @@ export default function Storefront() {
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-                  {cart.map((item) => (
-                    <div key={item.id} style={{ display: 'flex', gap: '15px', alignItems: 'center', borderBottom: '1px solid #F0F0E9', paddingBottom: '15px' }}>
-                      <div style={{ width: '65px', height: '65px', background: '#F7F8F6', borderRadius: '8px', border: '1px solid #E5E2D9', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '5px' }}>
-                        <img src={`http://127.0.0.1:8000${item.image_url}`} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
-                      </div>
-                      <div style={{ flex: 1 }}>
-                        <h4 style={{ fontSize: '0.95rem', fontWeight: '600', margin: '0 0 4px 0', color: '#392D23' }}>{item.title}</h4>
-                        <div style={{ fontSize: '0.85rem', color: '#A77B4D', fontWeight: '700' }}>₹{item.price.toLocaleString('en-IN')}</div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '8px' }}>
-                          <button onClick={() => updateQuantity(item.id, -1)} style={{ width: '24px', height: '24px', background: '#F0F0E9', border: '1px solid #E5E2D9', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>-</button>
-                          <span style={{ fontSize: '0.9rem', fontWeight: '600' }}>{item.quantity}</span>
-                          <button onClick={() => updateQuantity(item.id, 1)} style={{ width: '24px', height: '24px', background: '#F0F0E9', border: '1px solid #E5E2D9', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>+</button>
+                  {cart.map((item) => {
+                    const itemKey = getCartItemKey(item);
+                    return (
+                      <div key={itemKey} style={{ display: 'flex', gap: '15px', alignItems: 'center', borderBottom: '1px solid #F0F0E9', paddingBottom: '15px' }}>
+                        <div style={{ width: '65px', height: '65px', background: '#F7F8F6', borderRadius: '8px', border: '1px solid #E5E2D9', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '5px' }}>
+                          <img
+                            src={resolveStoreImage(item.image_url)}
+                            alt={item.title}
+                            onError={handleImageFallback}
+                            style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                          />
+                        </div>
+                        <div style={{ flex: 1 }}>
+                          <h4 style={{ fontSize: '0.95rem', fontWeight: '600', margin: '0 0 4px 0', color: '#392D23' }}>{item.title}</h4>
+                          {(item.product_code || item.selectedFinish) && (
+                            <div style={{ fontSize: '0.75rem', color: '#77776F', marginBottom: '2px' }}>
+                              {[item.product_code, item.selectedFinish ? `${item.selectedFinish} Finish` : null]
+                                .filter(Boolean)
+                                .join(' • ')}
+                            </div>
+                          )}
+                          <div style={{ fontSize: '0.85rem', color: '#A77B4D', fontWeight: '700' }}>₹{Number(item.price || 0).toLocaleString('en-IN')}</div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '8px' }}>
+                            <button type="button" onClick={() => updateQuantity(itemKey, -1)} style={{ width: '24px', height: '24px', background: '#F0F0E9', border: '1px solid #E5E2D9', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>-</button>
+                            <span style={{ fontSize: '0.9rem', fontWeight: '600' }}>{item.quantity}</span>
+                            <button type="button" onClick={() => updateQuantity(itemKey, 1)} style={{ width: '24px', height: '24px', background: '#F0F0E9', border: '1px solid #E5E2D9', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>+</button>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -330,7 +478,8 @@ export default function Storefront() {
                   <span>Total Amount:</span>
                   <span>₹{cartTotal.toLocaleString('en-IN')}</span>
                 </div>
-                <button 
+                <button
+                  type="button"
                   onClick={() => { setIsCartOpen(false); setIsCheckoutOpen(true); setCheckoutStep(1); }}
                   style={{ width: '100%', background: '#414B32', color: '#FFFFFF', border: 'none', padding: '14px', borderRadius: '8px', fontWeight: '600', fontSize: '1rem', cursor: 'pointer' }}
                 >
@@ -347,7 +496,8 @@ export default function Storefront() {
       {isCheckoutOpen && (
         <div style={{ position: 'fixed', top: 0, left: 0, width: '100%', height: '100%', background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 4000, padding: '20px' }}>
           <div style={{ background: '#FFFFFF', borderRadius: '16px', maxWidth: '500px', width: '100%', padding: '30px', boxShadow: '0 20px 40px rgba(0,0,0,0.2)', position: 'relative' }}>
-            <button 
+            <button
+              type="button"
               onClick={() => setIsCheckoutOpen(false)}
               style={{ position: 'absolute', top: '15px', right: '15px', background: 'transparent', border: 'none', fontSize: '1.2rem', cursor: 'pointer' }}
             >
@@ -359,40 +509,40 @@ export default function Storefront() {
                 <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: '1.4rem', color: '#392D23', marginBottom: '5px' }}>
                   Delivery & Order Details
                 </h2>
-                <p style={{ fontSize: '0.85rem', color: '#77776F', marginBottom: '20px' }}>Mohan Furnitures Showroom Pickup & Chennai Delivery</p>
+                <p style={{ fontSize: '0.85rem', color: '#77776F', marginBottom: '20px' }}>Mohan Furnitures Showroom Pickup & Delivery</p>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '6px' }}>Full Name</label>
-                    <input 
-                      type="text" 
+                    <input
+                      type="text"
                       required
                       placeholder="e.g. Rajesh Kumar"
                       value={customerInfo.name}
                       onChange={(e) => setCustomerInfo({ ...customerInfo, name: e.target.value })}
-                      style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #E5E2D9', background: '#F7F8F6' }}
+                      style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #E5E2D9', backgroundColor: '#ffffff', color: '#000000', WebkitTextFillColor: '#000000' }}
                     />
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '6px' }}>Phone Number</label>
-                    <input 
-                      type="tel" 
+                    <input
+                      type="tel"
                       required
                       placeholder="e.g. 98400 12345"
                       value={customerInfo.phone}
                       onChange={(e) => setCustomerInfo({ ...customerInfo, phone: e.target.value })}
-                      style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #E5E2D9', background: '#F7F8F6' }}
+                      style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #E5E2D9', backgroundColor: '#ffffff', color: '#000000', WebkitTextFillColor: '#000000' }}
                     />
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '6px' }}>Delivery Address in Chennai</label>
-                    <textarea 
+                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '6px' }}>Delivery Address</label>
+                    <textarea
                       rows="3"
                       required
                       placeholder="Door no, street name, Virugambakkam / nearby area..."
                       value={customerInfo.address}
                       onChange={(e) => setCustomerInfo({ ...customerInfo, address: e.target.value })}
-                      style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #E5E2D9', background: '#F7F8F6' }}
+                      style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #E5E2D9', backgroundColor: '#ffffff', color: '#000000', WebkitTextFillColor: '#000000' }}
                     />
                   </div>
 
@@ -401,11 +551,21 @@ export default function Storefront() {
                     <span>₹{cartTotal.toLocaleString('en-IN')}</span>
                   </div>
 
-                  <button 
+                  <button
                     type="submit"
-                    style={{ background: '#414B32', color: '#FFFFFF', border: 'none', padding: '14px', borderRadius: '8px', fontWeight: '600', fontSize: '1rem', cursor: 'pointer' }}
+                    disabled={submittingCheckout || cart.length === 0}
+                    style={{
+                      background: submittingCheckout ? '#77776F' : '#414B32',
+                      color: '#FFFFFF',
+                      border: 'none',
+                      padding: '14px',
+                      borderRadius: '8px',
+                      fontWeight: '600',
+                      fontSize: '1rem',
+                      cursor: submittingCheckout ? 'not-allowed' : 'pointer',
+                    }}
                   >
-                    Confirm & Place Order
+                    {submittingCheckout ? 'Initializing Razorpay...' : 'Confirm & Place Order'}
                   </button>
                 </div>
               </form>
@@ -415,11 +575,17 @@ export default function Storefront() {
                 <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: '1.5rem', color: '#392D23', marginBottom: '10px' }}>
                   Order Placed Successfully!
                 </h2>
+                {orderRef && (
+                  <p style={{ fontSize: '0.85rem', fontWeight: '700', color: '#414B32', marginBottom: '10px' }}>
+                    Order Reference: {orderRef}
+                  </p>
+                )}
                 <p style={{ fontSize: '0.95rem', color: '#55554F', lineHeight: '1.6', marginBottom: '25px' }}>
                   Thank you, <b>{customerInfo.name}</b>. Our showroom team at Virugambakkam, Chennai will call you shortly on <b>{customerInfo.phone}</b> to coordinate delivery and white-glove setup.
                 </p>
-                <button 
-                  onClick={() => { setCart([]); setIsCheckoutOpen(false); }}
+                <button
+                  type="button"
+                  onClick={() => { setCart([]); setOrderRef(''); setIsCheckoutOpen(false); }}
                   style={{ background: '#414B32', color: '#FFFFFF', border: 'none', padding: '12px 25px', borderRadius: '8px', fontWeight: '600', cursor: 'pointer' }}
                 >
                   Return to Storefront

@@ -1,5 +1,4 @@
 import logging
-import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -102,7 +101,6 @@ async def download_zoho_item_image(zoho_item_id: str, ext: str = "jpeg") -> Opti
         if resp.status_code != 200 or "application/json" in content_type or not resp.content:
             return None
 
-        # Adjust extension if Zoho returns PNG/WebP
         if "png" in content_type:
             filename = f"{zoho_item_id}.png"
         elif "webp" in content_type:
@@ -164,7 +162,6 @@ def _create_product_from_zoho(db: Session, norm: Dict[str, Any], image_url: Opti
     base_code = norm["sku"] or f"ZOHO-{norm['zoho_item_id']}"
     product_code = base_code
 
-    # Avoid unique constraint collision if another product already uses base_code
     if db.query(Product).filter(Product.product_code == product_code).first():
         product_code = f"{base_code}-{norm['zoho_item_id'][-6:]}"
 
@@ -207,32 +204,43 @@ async def sync_inventory_to_db(db: Session, create_missing: bool = True) -> Dict
                 images_downloaded_count += 1
 
         if not product and not variant:
-            if create_missing:
-                _create_product_from_zoho(db, norm, img_url)
-                created_count += 1
-                if not norm["in_stock"]:
-                    out_of_stock_count += 1
-            continue
-
-        if product:
-            if hasattr(product, "zoho_item_id"):
-                product.zoho_item_id = norm["zoho_item_id"]
-            if norm["price"] > 0:
-                product.price = norm["price"]
-            product.in_stock = norm["in_stock"]
-            if img_url and not product.image_url:
-                product.image_url = img_url
-
-        if variant:
-            variant.stock_quantity = int(norm["stock_qty"])
-            if norm["price"] > 0:
-                variant.price = norm["price"]
-            if product and not any(v.stock_quantity > 0 for v in product.variants):
+            if not create_missing:
+                continue
+            _create_product_from_zoho(db, norm, img_url)
+            created_count += 1
+        else:
+            if product:
+                if hasattr(product, "zoho_item_id"):
+                    product.zoho_item_id = norm["zoho_item_id"]
+                if norm["price"] > 0:
+                    product.price = norm["price"]
                 product.in_stock = norm["in_stock"]
+                if img_url:
+                    product.image_url = img_url
+                    if not product.view_images:
+                        product.view_images = [img_url]
+
+            if variant:
+                variant.stock_quantity = int(norm["stock_qty"])
+                if norm["price"] > 0:
+                    variant.price = norm["price"]
+                if product:
+                    any_in_stock = (
+                        db.query(ProductVariant)
+                        .filter(
+                            ProductVariant.product_id == product.id,
+                            ProductVariant.stock_quantity > 0,
+                        )
+                        .first()
+                        is not None
+                    )
+                    if not any_in_stock:
+                        product.in_stock = norm["in_stock"]
+
+            linked_or_updated_count += 1
 
         if not norm["in_stock"]:
             out_of_stock_count += 1
-        linked_or_updated_count += 1
 
     db.commit()
 

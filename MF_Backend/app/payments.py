@@ -9,19 +9,15 @@ RAZORPAY_KEY_SECRET = os.getenv("RAZORPAY_KEY_SECRET", "AlNXwLr4Em0nSwo3uo5w8BgP
 
 client = razorpay.Client(auth=(RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET))
 
-def create_razorpay_order(amount_in_rupees: float):
-    """
-    Creates an order in Razorpay.
-    Amount must be converted to paise (1 INR = 100 paise).
-    """
-    amount_in_paise = int(amount_in_rupees * 100)
-    data = {
-        "amount": amount_in_paise,
-        "currency": "INR",
-        "payment_capture": 1
+def create_razorpay_order(amount: float, currency: str = "INR", receipt: str | None = None):
+    payload = {
+        "amount": int(round(amount * 100)),  # Razorpay expects paise
+        "currency": currency,
     }
-    order = client.order.create(data=data)
-    return order
+    if receipt:
+        payload["receipt"] = receipt
+
+    return razorpay_client.order.create(data=payload)
 
 def verify_razorpay_signature(razorpay_order_id: str, razorpay_payment_id: str, razorpay_signature: str):
     """

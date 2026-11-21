@@ -1,159 +1,46 @@
 /* ==========================================================================
-   MOHAN FURNITURES — INTEGRATED SHOWROOM ERP STYLESHEET
+   MOHAN FURNITURES — CATALOG & PRODUCT MEDIA STYLESHEET
    Palette: Frosty White (#FAF8F5), Warm Ivory (#F4EFE6), Espresso (#2C221E),
-            Antique Gold (#C5A880), Deep Teak (#4A3525), Sage Green (#2E6F40)
+            Antique Gold (#C5A880), Deep Teak (#4A3525)
    ========================================================================== */
 
-.admin-erp-layout {
-  display: flex;
+.admin-catalog-shell {
   min-height: 100vh;
   background-color: #faf8f5;
   color: #2c221e;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
-/* ---------- Sidebar ---------- */
-.erp-sidebar {
-  width: 270px;
-  min-width: 270px;
-  background: linear-gradient(180deg, #2c221e 0%, #211916 100%);
-  color: #f4efe6;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 24px 16px;
-  box-shadow: 4px 0 20px rgba(44, 34, 30, 0.08);
-  position: sticky;
-  top: 0;
-  height: 100vh;
-  box-sizing: border-box;
-}
-
-.erp-brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 4px 8px 22px 8px;
-  border-bottom: 1px solid rgba(197, 168, 128, 0.2);
-}
-
-.brand-logo-badge {
-  background: linear-gradient(135deg, #d6bc94 0%, #b89668 100%);
-  color: #2c221e;
-  font-weight: 800;
-  font-size: 1.1rem;
-  letter-spacing: 0.5px;
-  width: 42px;
-  height: 42px;
-  min-width: 42px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 10px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
-}
-
-.erp-brand h3 {
-  font-size: 0.95rem;
-  font-weight: 700;
-  margin: 0 0 2px 0;
-  letter-spacing: 0.8px;
-  color: #ffffff;
-}
-
-.erp-brand span {
-  font-size: 0.75rem;
-  color: #c5a880;
-  display: block;
-}
-
-.erp-nav-links {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 20px;
-  flex-grow: 1;
-  overflow-y: auto;
-}
-
-.erp-nav-links button {
-  background: transparent;
-  border: none;
-  color: #d8cfc4;
-  text-align: left;
-  padding: 12px 14px;
-  border-radius: 8px;
-  cursor: pointer;
-  font-size: 0.92rem;
-  font-weight: 500;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  transition: all 0.18s ease;
-}
-
-.erp-nav-links button:hover {
-  background-color: rgba(197, 168, 128, 0.14);
-  color: #ffffff;
-}
-
-.erp-nav-links button.active {
-  background: linear-gradient(135deg, #d2b68c 0%, #bfa074 100%);
-  color: #231a16;
-  font-weight: 700;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.2);
-}
-
-.erp-sidebar-footer {
-  padding-top: 16px;
-  border-top: 1px solid rgba(197, 168, 128, 0.18);
-}
-
-.storefront-return-btn {
-  width: 100%;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(197, 168, 128, 0.3);
-  color: #f4efe6;
-  padding: 11px 14px;
-  border-radius: 8px;
-  font-size: 0.88rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.storefront-return-btn:hover {
-  background: rgba(197, 168, 128, 0.2);
-  border-color: #c5a880;
-  color: #ffffff;
-}
-
-/* ---------- Main Workspace ---------- */
-.erp-main-content {
-  flex-grow: 1;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.erp-top-header {
+/* ---------- Header ---------- */
+.admin-catalog-header {
   background: #ffffff;
   padding: 18px 32px;
   border-bottom: 1px solid #e6dfd5;
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 16px;
   position: sticky;
   top: 0;
   z-index: 10;
 }
 
-.erp-top-header h2 {
+.admin-catalog-header h2 {
   margin: 0;
-  font-size: 1.15rem;
+  font-size: 1.2rem;
   font-weight: 700;
-  letter-spacing: 1px;
   color: #2c221e;
+}
+
+.admin-catalog-header span {
+  font-size: 0.82rem;
+  color: #78685e;
+}
+
+.admin-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .refresh-data-btn {
@@ -165,9 +52,6 @@
   font-size: 0.86rem;
   font-weight: 600;
   cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
   transition: all 0.18s ease;
 }
 
@@ -176,67 +60,48 @@
   border-color: #c5a880;
 }
 
-.erp-module-body {
-  padding: 28px 32px;
-  max-width: 1440px;
-  width: 100%;
-  box-sizing: border-box;
-}
-
-/* ---------- Overview KPI Cards ---------- */
-.erp-overview-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-  gap: 20px;
-}
-
-.metric-card {
-  background: #ffffff;
-  padding: 24px;
-  border-radius: 12px;
-  border: 1px solid #e6dfd5;
-  box-shadow: 0 2px 10px rgba(44, 34, 30, 0.03);
-  transition: transform 0.18s ease, box-shadow 0.18s ease;
-}
-
-.metric-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 18px rgba(44, 34, 30, 0.06);
-}
-
-.metric-card h4 {
-  margin: 0 0 10px 0;
-  color: #78685e;
-  font-size: 0.82rem;
+.storefront-return-btn {
+  background: #2c221e;
+  border: 1px solid #2c221e;
+  color: #f7efe2;
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 0.86rem;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
+  cursor: pointer;
+  transition: all 0.18s ease;
 }
 
-.metric-card h2 {
-  margin: 0;
-  color: #2c221e;
-  font-size: 1.85rem;
-  font-weight: 700;
+.storefront-return-btn:hover {
+  background: #4a3525;
+  border-color: #4a3525;
 }
 
-/* ---------- Split View (Products Form + Catalog Table) ---------- */
+/* ---------- Split View (Form + Catalog Table) ---------- */
 .erp-split-view {
   display: grid;
   grid-template-columns: 420px 1fr;
   gap: 28px;
   align-items: start;
+  padding: 28px 32px;
+  max-width: 1440px;
+  margin: 0 auto;
+  box-sizing: border-box;
 }
 
 @media (max-width: 1100px) {
   .erp-split-view {
     grid-template-columns: 1fr;
+    padding: 20px 16px;
+  }
+
+  .admin-catalog-header {
+    padding: 14px 16px;
+    flex-wrap: wrap;
   }
 }
 
-.portal-column,
-.erp-table-container,
-.reports-section {
+.portal-column {
   background: #ffffff;
   border: 1px solid #e6dfd5;
   border-radius: 12px;
@@ -244,9 +109,7 @@
   box-shadow: 0 2px 12px rgba(44, 34, 30, 0.03);
 }
 
-.portal-column h3,
-.erp-table-container h3,
-.reports-section h3 {
+.portal-column h3 {
   margin: 0 0 20px 0;
   font-size: 1.08rem;
   font-weight: 700;
@@ -255,7 +118,7 @@
   border-bottom: 1px solid #f0eae0;
 }
 
-/* ---------- Showroom Product Form ---------- */
+/* ---------- Product Form ---------- */
 .original-admin-form {
   display: flex;
   flex-direction: column;
@@ -327,7 +190,20 @@
   background: #e2d6c3;
 }
 
-/* ---------- Thumbnail Previews Grid ---------- */
+.original-admin-form .admin-product-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: #4a3b34;
+}
+
+.admin-product-checkbox input {
+  width: auto;
+  margin: 0;
+}
+
+/* ---------- Multi-Angle Thumbnail Previews ---------- */
 .admin-previews-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -447,7 +323,7 @@
   cursor: pointer;
 }
 
-/* ---------- Tables (Catalog, Inventory, Orders, Customers) ---------- */
+/* ---------- Catalog Table ---------- */
 .inventory-table {
   width: 100%;
   border-collapse: collapse;
@@ -480,16 +356,51 @@
   background-color: #fcfaf7;
 }
 
-/* ---------- Table Action Buttons ---------- */
+.catalog-search-input {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid #d9d0c3;
+  border-radius: 8px;
+  background-color: #fcfbf9;
+  color: #2c221e;
+  font: inherit;
+}
+
+.catalog-search-input:focus {
+  outline: none;
+  border-color: #8c6239;
+  box-shadow: 0 0 0 3px rgba(197, 168, 128, 0.25);
+}
+
+.product-hidden-badge {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 7px;
+  border-radius: 10px;
+  background: #f3eee6;
+  color: #6b5b52;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.catalog-action-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .edit-item-btn,
-.delete-item-btn {
+.delete-item-btn,
+.toggle-hidden-btn {
   padding: 6px 12px;
   border-radius: 6px;
   font-size: 0.8rem;
   font-weight: 600;
   cursor: pointer;
   border: 1px solid transparent;
-  margin-right: 6px;
   transition: all 0.15s ease;
 }
 
@@ -513,67 +424,93 @@
   background-color: #fbe0e0;
 }
 
-/* ---------- Status Badges & Pills ---------- */
-.status-badge,
-.status-pill {
-  display: inline-block;
-  padding: 4px 10px;
-  border-radius: 20px;
-  font-size: 0.76rem;
-  font-weight: 700;
-  letter-spacing: 0.3px;
+.toggle-hidden-btn {
+  background-color: #edf3ee;
+  border-color: #c9d9cc;
+  color: #315a3b;
 }
 
-.status-badge.ok,
-.status-pill.paid,
-.status-pill.delivered {
-  background-color: #e4f2e7;
-  color: #235c33;
-  border: 1px solid #c3e2cb;
+.toggle-hidden-btn:hover:not(:disabled) {
+  background-color: #dcebdd;
 }
 
-.status-badge.low,
-.status-pill.pending,
-.status-pill.processing {
-  background-color: #fef5e0;
-  color: #8a5a00;
-  border: 1px solid #f5dfa8;
+.toggle-hidden-btn.is-hidden {
+  background-color: #f3eee6;
+  border-color: #d5c9b8;
+  color: #4a3b34;
 }
 
-.status-badge.out,
-.status-pill.cancelled,
-.status-pill.refunded {
-  background-color: #fdeaea;
-  color: #9e2a2b;
-  border: 1px solid #f4c6c6;
+.catalog-action-buttons button:disabled {
+  cursor: wait;
+  opacity: 0.65;
 }
 
-.status-pill.shipped {
-  background-color: #e6effa;
-  color: #1e4e8c;
-  border: 1px solid #c4d9f5;
-}
-
-/* ---------- Reports Export Button ---------- */
-.reports-section p {
-  color: #6b5b52;
-  margin-bottom: 18px;
-}
-
-.export-csv-btn {
-  display: inline-flex;
+/* ---------- Admin Login Gate ---------- */
+.admin-login-shell {
+  box-sizing: border-box;
+  min-height: 100vh;
+  display: flex;
   align-items: center;
-  gap: 8px;
-  background: #2e6f40;
-  color: #ffffff;
-  text-decoration: none;
-  padding: 12px 20px;
-  border-radius: 8px;
-  font-weight: 600;
-  font-size: 0.92rem;
-  transition: background 0.18s ease;
+  justify-content: center;
+  padding: 24px;
+  background-color: #faf8f5;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
-.export-csv-btn:hover {
-  background: #245832;
+.admin-login-card {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 400px;
+  background: #ffffff;
+  border: 1px solid #e6dfd5;
+  border-radius: 14px;
+  padding: 28px;
+  box-shadow: 0 8px 24px rgba(44, 34, 30, 0.06);
+}
+
+.admin-login-header {
+  margin-bottom: 20px;
+}
+
+.admin-login-kicker {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: #8c6239;
+  margin-bottom: 4px;
+}
+
+.admin-login-header h2 {
+  margin: 0 0 6px;
+  font-size: 1.35rem;
+  color: #2c221e;
+}
+
+.admin-login-header p {
+  margin: 0;
+  font-size: 0.86rem;
+  color: #6b5b52;
+}
+
+.admin-login-card .original-admin-form input[type="password"] {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 14px;
+  border: 1px solid #d9d0c3;
+  border-radius: 8px;
+  background-color: #fcfbf9;
+  color: #2c221e;
+  font-size: 0.92rem;
+  font-family: inherit;
+}
+
+.admin-login-error {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #fdf1f1;
+  border: 1px solid #f0c9c9;
+  color: #a62b2b;
+  font-size: 0.84rem;
 }

@@ -183,3 +183,50 @@ header img.brand-logo,
 .add-to-cart-btn:hover {
   background: #8b4513;
 }
+
+
+.checkout-modal input,
+.checkout-modal textarea,
+.checkout-modal select,
+[class*="checkout"] input,
+[class*="checkout"] textarea {
+  color: #181816;
+  -webkit-text-fill-color: #181816;
+  background-color: #ffffff;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  opacity: 1;
+}
+
+.checkout-modal input:focus,
+.checkout-modal textarea:focus,
+.checkout-modal select:focus {
+  color: #181816;
+  background-color: #ffffff;
+  outline: none;
+  border-color: #3f4e37;
+}
+
+.checkout-modal input::placeholder,
+.checkout-modal textarea::placeholder {
+  color: #8c8c84;
+  -webkit-text-fill-color: #8c8c84;
+  opacity: 1;
+}
+
+/* Prevent Safari/Chrome autofill from making text pale or tinted */
+.checkout-modal input:-webkit-autofill,
+.checkout-modal input:-webkit-autofill:hover,
+.checkout-modal input:-webkit-autofill:focus,
+.checkout-modal textarea:-webkit-autofill {
+  -webkit-text-fill-color: #181816;
+  -webkit-box-shadow: 0 0 0px 1000px #ffffff inset;
+  transition: background-color 5000s ease-in-out 0s;
+}
+
+.storefront-search input::placeholder {
+  color: #000000;
+  -webkit-text-fill-color: #000000;
+  opacity: 1;
+}

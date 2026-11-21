@@ -1,11 +1,15 @@
 import os
 from pathlib import Path
+from dotenv import load_dotenv
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, declarative_base
 
+BASE_DIR = Path(__file__).resolve().parents[2]
+load_dotenv(BASE_DIR / ".env")
+
 SQLALCHEMY_DATABASE_URL = os.getenv(
-    "DATABASE_URL", 
-    f"sqlite:///{Path(__file__).resolve().parents[2] / 'mohan_furnitures.db'}"
+    "DATABASE_URL",
+    f"sqlite:///{BASE_DIR / 'mohan_furnitures.db'}"
 )
 
 # Configure engine for PostgreSQL vs SQLite
