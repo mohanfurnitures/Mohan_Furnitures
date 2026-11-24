@@ -1,7 +1,19 @@
 import datetime
-from sqlalchemy import Column, Integer, String, Float, Boolean, ForeignKey, DateTime, Text, JSON, false
+from sqlalchemy import (
+    Boolean,
+    Column,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    JSON,
+    String,
+    Text,
+    false,
+)
 from sqlalchemy.orm import relationship
 from app.db.database import Base
+
 
 class Product(Base):
     __tablename__ = "products"
@@ -21,6 +33,8 @@ class Product(Base):
 
     variants = relationship("ProductVariant", back_populates="product", cascade="all, delete-orphan")
     inventory_items = relationship("InventoryItem", back_populates="product", cascade="all, delete-orphan")
+
+
 class ProductVariant(Base):
     __tablename__ = "product_variants"
 
@@ -72,6 +86,7 @@ class Customer(Base):
     __tablename__ = "customers"
 
     id = Column(Integer, primary_key=True, index=True)
+    zoho_contact_id = Column(String, unique=True, index=True, nullable=True)
     name = Column(String, nullable=False)
     email = Column(String, unique=True, index=True, nullable=True)
     phone = Column(String, unique=True, index=True, nullable=False)
@@ -93,6 +108,12 @@ class Order(Base):
     total_amount = Column(Float, nullable=False)
     shipping_address = Column(Text, nullable=False)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+    # Zoho Books sync state for sequential idempotency
+    zoho_invoice_id = Column(String, unique=True, index=True, nullable=True)
+    zoho_sync_status = Column(String, default="pending", index=True, nullable=False)  # pending, synced, failed
+    zoho_sync_error = Column(Text, nullable=True)
+    zoho_synced_at = Column(DateTime, nullable=True)
 
     customer = relationship("Customer", back_populates="orders")
     items = relationship("OrderItem", back_populates="order", cascade="all, delete-orphan")
@@ -122,6 +143,7 @@ class Payment(Base):
     razorpay_order_id = Column(String, unique=True, index=True, nullable=False)
     razorpay_payment_id = Column(String, unique=True, index=True, nullable=True)
     razorpay_signature = Column(String, nullable=True)
+    zoho_payment_id = Column(String, unique=True, index=True, nullable=True)
     amount = Column(Float, nullable=False)
     status = Column(String, default="Created")  # Created, Captured, Failed, Refunded
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
@@ -207,6 +229,7 @@ class Invoice(Base):
     id = Column(Integer, primary_key=True, index=True)
     invoice_number = Column(String, unique=True, index=True, nullable=False)
     order_id = Column(Integer, ForeignKey("orders.id"), nullable=False)
+    zoho_invoice_id = Column(String, unique=True, index=True, nullable=True)
     pdf_path = Column(String, nullable=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
@@ -220,3 +243,21 @@ class UserRole(Base):
     username = Column(String, unique=True, index=True, nullable=False)
     role = Column(String, nullable=False)  # Super Admin, Admin, Inventory Manager, Sales Manager, Accountant, Staff
     permissions = Column(JSON, default=list)
+
+
+class ZohoOutboxEvent(Base):
+    __tablename__ = "zoho_outbox_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    event_type = Column(String, index=True, nullable=False)   # order.paid, order.cancelled, order.refunded
+    entity_type = Column(String, index=True, nullable=False)  # order
+    entity_id = Column(Integer, index=True, nullable=False)
+    payload_json = Column(Text, nullable=False)
+    status = Column(String, default="pending", index=True, nullable=False)  # pending, processing, synced, failed
+    attempts = Column(Integer, default=0, nullable=False)
+    max_attempts = Column(Integer, default=6, nullable=False)
+    next_retry_at = Column(DateTime, default=datetime.datetime.utcnow, index=True, nullable=False)
+    last_error = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
+    processed_at = Column(DateTime, nullable=True)
+    processing_started_at = Column(DateTime, nullable=True, index=True)

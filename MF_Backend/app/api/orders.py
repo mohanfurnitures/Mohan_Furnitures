@@ -1,5 +1,5 @@
 import datetime
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -9,8 +9,20 @@ from app.auth import require_admin_auth
 from app.db import models
 from app.db.database import get_db
 from app.payments import RAZORPAY_KEY_ID, create_razorpay_order, verify_razorpay_signature
+from app.services.zoho_outbox import enqueue_zoho_event
 
 router = APIRouter(prefix="/api/orders", tags=["Order Management"])
+
+OrderStatusType = Literal[
+    "Pending",
+    "Payment Processing",
+    "Paid",
+    "Processing",
+    "Shipped",
+    "Delivered",
+    "Cancelled",
+    "Refunded",
+]
 
 
 class CheckoutItemSchema(BaseModel):
@@ -32,6 +44,10 @@ class PaymentVerificationSchema(BaseModel):
     razorpay_order_id: str
     razorpay_payment_id: str
     razorpay_signature: str
+
+
+class OrderStatusUpdateSchema(BaseModel):
+    status: OrderStatusType
 
 
 @router.post("/checkout/initiate")
@@ -76,8 +92,7 @@ def initiate_order_checkout(payload: CheckoutCreateSchema, db: Session = Depends
             address=payload.shipping_address,
         )
         db.add(customer)
-        db.commit()
-        db.refresh(customer)
+        db.flush()
 
     now = datetime.datetime.utcnow()
     order_ref = f"MF-ORD-{now.strftime('%Y%m%d')}-{int(now.timestamp())}"
@@ -90,8 +105,7 @@ def initiate_order_checkout(payload: CheckoutCreateSchema, db: Session = Depends
         shipping_address=payload.shipping_address,
     )
     db.add(new_order)
-    db.commit()
-    db.refresh(new_order)
+    db.flush()
 
     for item in payload.items:
         order_item = models.OrderItem(
@@ -102,7 +116,6 @@ def initiate_order_checkout(payload: CheckoutCreateSchema, db: Session = Depends
             unit_price=item.unit_price,
         )
         db.add(order_item)
-    db.commit()
 
     rzp_order = create_razorpay_order(total_amount, receipt=order_ref)
 
@@ -178,7 +191,20 @@ def verify_and_fulfill_payment(payload: PaymentVerificationSchema, db: Session =
         db.add(txn)
 
     if order.customer:
-        order.customer.total_purchase_value += order.total_amount
+        order.customer.total_purchase_value = (order.customer.total_purchase_value or 0.0) + order.total_amount
+
+    enqueue_zoho_event(
+        db,
+        event_type="order.paid",
+        entity_type="order",
+        entity_id=order.id,
+        payload={
+            "order_reference": order.order_reference,
+            "razorpay_order_id": payment.razorpay_order_id,
+            "razorpay_payment_id": payment.razorpay_payment_id,
+            "amount": order.total_amount,
+        },
+    )
 
     db.commit()
 
@@ -211,7 +237,7 @@ def get_all_orders(db: Session = Depends(get_db), admin: str = Depends(require_a
 @router.put("/{order_id}/status")
 def update_order_status(
     order_id: int,
-    status_update: dict,
+    status_update: OrderStatusUpdateSchema,
     db: Session = Depends(get_db),
     admin: str = Depends(require_admin_auth),
 ):
@@ -219,21 +245,24 @@ def update_order_status(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    new_status = status_update.get("status")
-    allowed_statuses = [
-        "Pending",
-        "Payment Processing",
-        "Paid",
-        "Processing",
-        "Shipped",
-        "Delivered",
-        "Cancelled",
-        "Refunded",
-    ]
-    if new_status not in allowed_statuses:
-        raise HTTPException(status_code=400, detail="Invalid order status")
-
+    previous_status = order.status
+    new_status = status_update.status
     order.status = new_status
+
+    if new_status in ("Cancelled", "Refunded") and previous_status != new_status:
+        event_type = "order.cancelled" if new_status == "Cancelled" else "order.refunded"
+        enqueue_zoho_event(
+            db,
+            event_type=event_type,
+            entity_type="order",
+            entity_id=order.id,
+            payload={
+                "order_reference": order.order_reference,
+                "previous_status": previous_status,
+                "new_status": new_status,
+            },
+        )
+
     db.commit()
     return {
         "status": "success",

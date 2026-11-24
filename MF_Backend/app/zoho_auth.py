@@ -1,13 +1,21 @@
 import asyncio
+import datetime
 import os
+import random
 import time
 from typing import Any, Dict, Optional
 
 import httpx
 
 
+class ZohoRateLimitError(RuntimeError):
+    def __init__(self, message: str, retry_after: float = 15.0):
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
 class ZohoBooksClient:
-    def __init__(self):
+    def __init__(self, daily_call_limit: int = 1900):
         self.client_id = (os.getenv("ZOHO_CLIENT_ID") or "").strip()
         self.client_secret = (os.getenv("ZOHO_CLIENT_SECRET") or "").strip()
         self.refresh_token = (os.getenv("ZOHO_REFRESH_TOKEN") or "").strip()
@@ -19,9 +27,17 @@ class ZohoBooksClient:
             os.getenv("ZOHO_BOOKS_BASE_URL") or "https://www.zohoapis.in/books/v3"
         ).rstrip("/")
 
+        # ~90 req/min max pace (safely under Zoho's 100 req/min per-org limit)
+        self.min_request_interval = float(os.getenv("ZOHO_MIN_REQUEST_INTERVAL", "0.67"))
+        self._last_request_at: float = 0.0
+        self._pace_lock = asyncio.Lock()
+        self.daily_call_limit = daily_call_limit
+        self._daily_call_date: Optional[datetime.date] = None
+        self._daily_call_count = 0
+
         self._access_token: Optional[str] = None
         self._expires_at: float = 0.0
-        self._lock = asyncio.Lock()
+        self._token_lock = asyncio.Lock()
 
     def _validate_config(self) -> None:
         missing = [
@@ -39,10 +55,39 @@ class ZohoBooksClient:
                 f"Missing required Zoho Books environment variables: {', '.join(missing)}"
             )
 
+    def _check_daily_call_budget(self, now: datetime.datetime) -> None:
+        today = now.date()
+        if self._daily_call_date != today:
+            self._daily_call_date = today
+            self._daily_call_count = 0
+
+        if self._daily_call_count >= self.daily_call_limit:
+            next_day = datetime.datetime.combine(
+                today + datetime.timedelta(days=1),
+                datetime.time.min,
+                tzinfo=now.tzinfo,
+            )
+            retry_after = max(1.0, (next_day - now).total_seconds())
+            raise ZohoRateLimitError(
+                f"Zoho daily API call quota exceeded ({self.daily_call_limit} calls)",
+                retry_after=retry_after,
+            )
+
+    async def _pace(self) -> None:
+        async with self._pace_lock:
+            self._check_daily_call_budget(datetime.datetime.now(datetime.timezone.utc))
+            now = time.monotonic()
+            elapsed = now - self._last_request_at
+            if elapsed < self.min_request_interval:
+                await asyncio.sleep(self.min_request_interval - elapsed)
+            self._check_daily_call_budget(datetime.datetime.now(datetime.timezone.utc))
+            self._last_request_at = time.monotonic()
+            self._daily_call_count += 1
+
     async def get_access_token(self, force_refresh: bool = False) -> str:
         """Returns a valid access token, refreshing it if expired or missing."""
         self._validate_config()
-        async with self._lock:
+        async with self._token_lock:
             if (
                 not force_refresh
                 and self._access_token
@@ -77,8 +122,9 @@ class ZohoBooksClient:
         endpoint: str,
         params: Optional[Dict[str, Any]] = None,
         json_data: Optional[Dict[str, Any]] = None,
+        max_retries: int = 4,
     ) -> Dict[str, Any]:
-        """Makes an authenticated request to Zoho Books API v3."""
+        """Makes an authenticated Zoho Books API v3 call with pacing and retry/backoff."""
         token = await self.get_access_token()
         url = f"{self.base_url}/{endpoint.lstrip('/')}"
 
@@ -92,18 +138,10 @@ class ZohoBooksClient:
             "Content-Type": "application/json",
         }
 
-        async with httpx.AsyncClient(timeout=20.0) as client:
-            response = await client.request(
-                method=method,
-                url=url,
-                params=query_params,
-                json=json_data,
-                headers=headers,
-            )
+        for attempt in range(max_retries + 1):
+            await self._pace()
 
-            if response.status_code == 401:
-                token = await self.get_access_token(force_refresh=True)
-                headers["Authorization"] = f"Zoho-oauthtoken {token}"
+            async with httpx.AsyncClient(timeout=20.0) as client:
                 response = await client.request(
                     method=method,
                     url=url,
@@ -112,12 +150,37 @@ class ZohoBooksClient:
                     headers=headers,
                 )
 
+            if response.status_code == 401 and attempt < max_retries:
+                token = await self.get_access_token(force_refresh=True)
+                headers["Authorization"] = f"Zoho-oauthtoken {token}"
+                continue
+
+            if response.status_code == 429:
+                retry_after_header = response.headers.get("Retry-After")
+                try:
+                    retry_after = float(retry_after_header) if retry_after_header else 15.0
+                except ValueError:
+                    retry_after = 15.0
+                delay = max(retry_after, (2**attempt) * 2.0) + random.uniform(0.2, 1.0)
+                if attempt < max_retries:
+                    await asyncio.sleep(delay)
+                    continue
+                raise ZohoRateLimitError(
+                    f"Zoho rate limit (429) on {method} {endpoint}",
+                    retry_after=delay,
+                )
+
+            if response.status_code >= 500 and attempt < max_retries:
+                delay = (2**attempt) * 1.5 + random.uniform(0.1, 0.5)
+                await asyncio.sleep(delay)
+                continue
+
             response.raise_for_status()
             return response.json()
 
 
-# Singleton instance to import across your FastAPI routers & background workers
 zoho_client = ZohoBooksClient()
+
 
 async def get_valid_access_token(force_refresh: bool = False) -> str:
     """Backward-compatible wrapper around zoho_client.get_access_token()."""

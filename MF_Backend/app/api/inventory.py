@@ -1,78 +1,144 @@
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
-from typing import List, Optional
-from pydantic import BaseModel
+import asyncio
 import datetime
+import logging
+from typing import Literal, Optional
 
-from app.db.database import get_db
-from app.db import models
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
 from app.auth import require_admin_auth
+from app.db import models
+from app.db.database import SessionLocal, get_db
+from app.services.zoho_outbox import enqueue_zoho_event
+from app.services.zoho_outbox_worker import drain_zoho_outbox
+from app.zoho_inventory_sync import sync_inventory_to_db
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/inventory", tags=["Inventory Management"])
+
+TransactionType = Literal["INWARD", "OUTWARD", "ADJUSTMENT", "RETURN", "DAMAGED"]
+
 
 class StockAdjustmentSchema(BaseModel):
     product_id: int
     variant_id: Optional[int] = None
-    transaction_type: str  # INWARD, OUTWARD, ADJUSTMENT, RETURN, DAMAGED
+    transaction_type: TransactionType
     quantity: int
     reference_id: Optional[str] = None
     notes: Optional[str] = None
 
+
+class ZohoItemSyncRequest(BaseModel):
+    create_missing: bool = False
+
+
+def _trigger_outbox_drain_soon() -> None:
+    """Schedules a non-blocking outbox drain on the running event loop if available."""
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+
+    async def _run() -> None:
+        db = SessionLocal()
+        try:
+            await drain_zoho_outbox(db, batch_size=25)
+        except Exception:
+            logger.exception("Failed triggering immediate Zoho outbox drain")
+        finally:
+            db.close()
+
+    loop.create_task(_run())
+
+
 @router.get("/")
-def get_inventory_overview(db: Session = Depends(get_db), admin: str = Depends(require_admin_auth)):
-    items = db.query(models.InventoryItem).all()
+def get_inventory_overview(
+    db: Session = Depends(get_db),
+    admin: str = Depends(require_admin_auth),
+):
     variants = db.query(models.ProductVariant).all()
-    
+
     # Compile comprehensive inventory report combining product variants and inventory records
     report = []
     for v in variants:
-        inv = db.query(models.InventoryItem).filter(models.InventoryItem.variant_id == v.id).first()
+        inv = (
+            db.query(models.InventoryItem)
+            .filter(models.InventoryItem.variant_id == v.id)
+            .first()
+        )
         prod = db.query(models.Product).filter(models.Product.id == v.product_id).first()
-        report.append({
-            "variant_id": v.id,
-            "product_id": v.product_id,
-            "product_title": prod.title if prod else "Unknown",
-            "sku": v.sku,
-            "wood_type": v.wood_type,
-            "wood_finish": v.wood_finish,
-            "price": v.price,
-            "stock_quantity": v.stock_quantity,
-            "min_stock_threshold": v.min_stock_threshold,
-            "warehouse_location": inv.warehouse_location if inv else "Virugambakkam Showroom",
-            "damaged_quantity": inv.damaged_quantity if inv else 0,
-            "is_low_stock": v.stock_quantity <= v.min_stock_threshold,
-            "is_out_of_stock": v.stock_quantity == 0
-        })
+        report.append(
+            {
+                "variant_id": v.id,
+                "product_id": v.product_id,
+                "product_title": prod.title if prod else "Unknown",
+                "sku": v.sku,
+                "wood_type": v.wood_type,
+                "wood_finish": v.wood_finish,
+                "price": v.price,
+                "stock_quantity": v.stock_quantity,
+                "min_stock_threshold": v.min_stock_threshold,
+                "warehouse_location": (
+                    inv.warehouse_location if inv else "Virugambakkam Showroom"
+                ),
+                "damaged_quantity": inv.damaged_quantity if inv else 0,
+                "is_low_stock": v.stock_quantity <= v.min_stock_threshold,
+                "is_out_of_stock": v.stock_quantity == 0,
+            }
+        )
     return report
+
 
 @router.post("/adjust", status_code=status.HTTP_200_OK)
 def adjust_stock(
     adjustment: StockAdjustmentSchema,
     db: Session = Depends(get_db),
-    admin: str = Depends(require_admin_auth)
+    admin: str = Depends(require_admin_auth),
 ):
+    if adjustment.quantity < 0 or (
+        adjustment.transaction_type != "ADJUSTMENT" and adjustment.quantity == 0
+    ):
+        raise HTTPException(status_code=400, detail="Invalid adjustment quantity")
+
     variant = None
     if adjustment.variant_id:
-        variant = db.query(models.ProductVariant).filter(models.ProductVariant.id == adjustment.variant_id).first()
+        variant = (
+            db.query(models.ProductVariant)
+            .filter(models.ProductVariant.id == adjustment.variant_id)
+            .first()
+        )
         if not variant:
             raise HTTPException(status_code=404, detail="Product variant not found")
-    
-    product = db.query(models.Product).filter(models.Product.id == adjustment.product_id).first()
+
+    product = (
+        db.query(models.Product)
+        .filter(models.Product.id == adjustment.product_id)
+        .first()
+    )
     if not product:
         raise HTTPException(status_code=404, detail="Product not found")
 
+    previous_stock = variant.stock_quantity if variant else None
+
     # Update variant stock quantity based on transaction type
     if variant:
-        if adjustment.transaction_type in ["INWARD", "RETURN"]:
+        if adjustment.transaction_type in ("INWARD", "RETURN"):
             variant.stock_quantity += adjustment.quantity
-        elif adjustment.transaction_type in ["OUTWARD", "DAMAGED"]:
+        elif adjustment.transaction_type in ("OUTWARD", "DAMAGED"):
             if variant.stock_quantity < adjustment.quantity:
-                raise HTTPException(status_code=400, detail="Insufficient stock for outward/damage transaction")
+                raise HTTPException(
+                    status_code=400,
+                    detail="Insufficient stock for outward/damage transaction",
+                )
             variant.stock_quantity -= adjustment.quantity
         elif adjustment.transaction_type == "ADJUSTMENT":
             variant.stock_quantity = adjustment.quantity
 
-    # Record immutable inventory transaction log
+        product.in_stock = variant.stock_quantity > 0
+
+    now = datetime.datetime.utcnow()
     txn = models.InventoryTransaction(
         product_id=adjustment.product_id,
         variant_id=adjustment.variant_id,
@@ -80,13 +146,117 @@ def adjust_stock(
         quantity=adjustment.quantity,
         reference_id=adjustment.reference_id,
         notes=adjustment.notes,
-        created_at=datetime.datetime.utcnow()
+        created_at=now,
     )
     db.add(txn)
-    db.commit()
+    db.flush()
 
-    return {"status": "success", "message": "Stock adjusted successfully", "new_stock": variant.stock_quantity if variant else None}
+    enqueue_zoho_event(
+        db,
+        event_type="stock.adjusted",
+        entity_type="inventory_transaction",
+        entity_id=txn.id,
+        payload={
+            "transaction_id": txn.id,
+            "product_id": product.id,
+            "zoho_item_id": product.zoho_item_id,
+            "variant_id": variant.id if variant else None,
+            "sku": variant.sku if variant else product.product_code,
+            "transaction_type": adjustment.transaction_type,
+            "quantity": adjustment.quantity,
+            "previous_stock": previous_stock,
+            "new_stock": variant.stock_quantity if variant else None,
+            "reference_id": adjustment.reference_id,
+            "notes": adjustment.notes,
+        },
+    )
+
+    db.commit()
+    _trigger_outbox_drain_soon()
+
+    return {
+        "status": "success",
+        "message": "Stock adjusted successfully",
+        "new_stock": variant.stock_quantity if variant else None,
+    }
+
 
 @router.get("/transactions")
-def get_inventory_transactions(db: Session = Depends(get_db), admin: str = Depends(require_admin_auth)):
-    return db.query(models.InventoryTransaction).order_by(models.InventoryTransaction.created_at.desc()).limit(100).all()
+def get_inventory_transactions(
+    db: Session = Depends(get_db),
+    admin: str = Depends(require_admin_auth),
+):
+    return (
+        db.query(models.InventoryTransaction)
+        .order_by(models.InventoryTransaction.created_at.desc())
+        .limit(100)
+        .all()
+    )
+
+
+@router.post("/zoho/sync-items")
+async def admin_sync_zoho_items(
+    req: ZohoItemSyncRequest,
+    db: Session = Depends(get_db),
+    admin: str = Depends(require_admin_auth),
+):
+    """Admin-triggered Zoho Books item/stock pull (never called on customer traffic)."""
+    summary = await sync_inventory_to_db(db, create_missing=req.create_missing)
+    return {"status": "success", "summary": summary}
+
+
+@router.get("/zoho/outbox")
+def get_zoho_outbox_status(
+    limit: int = 50,
+    db: Session = Depends(get_db),
+    admin: str = Depends(require_admin_auth),
+):
+    safe_limit = max(1, min(limit, 200))
+    events = (
+        db.query(models.ZohoOutboxEvent)
+        .order_by(models.ZohoOutboxEvent.id.desc())
+        .limit(safe_limit)
+        .all()
+    )
+    return [
+        {
+            "id": ev.id,
+            "event_type": ev.event_type,
+            "entity_type": ev.entity_type,
+            "entity_id": ev.entity_id,
+            "status": ev.status,
+            "attempts": ev.attempts,
+            "max_attempts": ev.max_attempts,
+            "next_retry_at": ev.next_retry_at,
+            "last_error": ev.last_error,
+            "created_at": ev.created_at,
+            "processed_at": ev.processed_at,
+        }
+        for ev in events
+    ]
+
+
+@router.post("/zoho/outbox/retry")
+async def retry_failed_zoho_outbox(
+    db: Session = Depends(get_db),
+    admin: str = Depends(require_admin_auth),
+):
+    now = datetime.datetime.utcnow()
+    failed_events = (
+        db.query(models.ZohoOutboxEvent)
+        .filter(models.ZohoOutboxEvent.status == "failed")
+        .all()
+    )
+    for ev in failed_events:
+        ev.status = "pending"
+        ev.attempts = 0
+        ev.next_retry_at = now
+        ev.last_error = None
+    db.commit()
+
+    result = await drain_zoho_outbox(db, batch_size=25)
+    return {
+        "status": "success",
+        "requeued": len(failed_events),
+        "drain_result": result,
+    }

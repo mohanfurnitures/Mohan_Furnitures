@@ -1,10 +1,11 @@
+import asyncio
+from contextlib import asynccontextmanager
 import logging
 import os
 import shutil
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import List, Optional
 
-import requests
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordRequestForm
@@ -22,9 +23,8 @@ from app.auth import (
     verify_password,
 )
 from app.db import models
-from app.db.database import engine, get_db
-from app.payments import RAZORPAY_KEY_ID, create_razorpay_order, verify_razorpay_signature
-from app.zoho_auth import get_valid_access_token
+from app.db.database import SessionLocal, engine, get_db
+from app.services.zoho_outbox_worker import drain_zoho_outbox
 
 # ERP Routers
 from app.api.customers import router as customers_router
@@ -33,6 +33,8 @@ from app.api.orders import router as orders_router
 from app.api.reports import router as reports_router
 from app.api.variants import router as variants_router
 from app.api.visitor import router as visitor_router
+
+logger = logging.getLogger(__name__)
 
 # Directories and Configuration
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -43,9 +45,7 @@ os.makedirs(STATIC_DIR, exist_ok=True)
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 ALLOWED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".avif"}
-ZOHO_BOOKS_BASE_URL = os.getenv("ZOHO_BOOKS_BASE_URL", "https://www.zohoapis.in/books/v3")
-ZOHO_ORGANIZATION_ID = os.getenv("ZOHO_ORGANIZATION_ID", "")
-ZOHO_DEFAULT_CUSTOMER_ID = os.getenv("ZOHO_DEFAULT_CUSTOMER_ID", "")
+ZOHO_OUTBOX_POLL_SECONDS = float(os.getenv("ZOHO_OUTBOX_POLL_SECONDS", "10.0"))
 
 
 def remove_uploaded_files(file_paths: List[str]):
@@ -54,97 +54,40 @@ def remove_uploaded_files(file_paths: List[str]):
             if os.path.exists(path):
                 os.remove(path)
         except Exception as e:
-            logging.error(f"Failed to remove file {path}: {e}")
+            logger.error(f"Failed to remove file {path}: {e}")
 
 
-def create_zoho_invoice_for_order(
-    db: Session,
-    order_id: str,
-    payment_id: str,
-    customer_info: Optional[Dict[str, Any]] = None,
-    items: Optional[List[Dict[str, Any]]] = None,
-) -> Optional[Dict[str, Any]]:
-    """
-    Creates a draft/sent invoice in Zoho Books (.in) after Razorpay verification.
-    Matches items via zoho_item_id when available, falling back to product_code/SKU lookup.
-    """
-    if not ZOHO_ORGANIZATION_ID:
-        logging.warning("ZOHO_ORGANIZATION_ID not set; skipping Zoho Books invoice creation.")
-        return None
+async def _zoho_outbox_loop(stop_event: asyncio.Event):
+    """Background worker that drains pending Zoho outbox events safely."""
+    while not stop_event.is_set():
+        db = SessionLocal()
+        try:
+            await drain_zoho_outbox(db, batch_size=25)
+        except Exception:
+            logger.exception("Error in Zoho outbox background loop")
+        finally:
+            db.close()
 
-    access_token = get_valid_access_token()
-    line_items = []
-
-    for item in items or []:
-        qty = max(int(item.get("quantity", 1) or 1), 1)
-        rate = float(item.get("price", 0) or 0)
-        product_id = item.get("id")
-        db_product = (
-            db.query(models.Product).filter(models.Product.id == product_id).first()
-            if product_id
-            else None
-        )
-
-        zoho_item_id = getattr(db_product, "zoho_item_id", None) if db_product else None
-        sku = (
-            item.get("product_code")
-            or item.get("sku")
-            or (db_product.product_code if db_product else None)
-        )
-        title = (
-            item.get("title")
-            or item.get("name")
-            or (db_product.title if db_product else "Furniture Item")
-        )
-
-        line_entry: Dict[str, Any] = {
-            "name": title,
-            "quantity": qty,
-            "rate": rate,
-        }
-        if zoho_item_id:
-            line_entry["item_id"] = str(zoho_item_id)
-        if sku:
-            line_entry["sku"] = str(sku)
-        line_items.append(line_entry)
-
-    if not line_items:
-        logging.info(f"No line items supplied for Razorpay order {order_id}; skipping Zoho invoice.")
-        return None
-
-    customer_name = (customer_info or {}).get("name") or "Walk-in Storefront Customer"
-    customer_phone = (customer_info or {}).get("phone") or ""
-    customer_address = (customer_info or {}).get("address") or ""
-
-    payload: Dict[str, Any] = {
-        "line_items": line_items,
-        "notes": (
-            f"Razorpay Order: {order_id} | Payment: {payment_id} | "
-            f"Customer: {customer_name} ({customer_phone}) | Address: {customer_address}"
-        ),
-    }
-    if ZOHO_DEFAULT_CUSTOMER_ID:
-        payload["customer_id"] = ZOHO_DEFAULT_CUSTOMER_ID
-
-    resp = requests.post(
-        f"{ZOHO_BOOKS_BASE_URL}/invoices",
-        params={"organization_id": ZOHO_ORGANIZATION_ID},
-        headers={
-            "Authorization": f"Zoho-oauthtoken {access_token}",
-            "Content-Type": "application/json",
-        },
-        json=payload,
-        timeout=20,
-    )
-    resp.raise_for_status()
-    return resp.json().get("invoice")
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=ZOHO_OUTBOX_POLL_SECONDS)
+        except asyncio.TimeoutError:
+            continue
 
 
-# Create database tables
-models.Base.metadata.create_all(bind=engine)
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    models.Base.metadata.create_all(bind=engine)
+    stop_event = asyncio.Event()
+    worker_task = asyncio.create_task(_zoho_outbox_loop(stop_event))
+    try:
+        yield
+    finally:
+        stop_event.set()
+        await worker_task
+
 
 # CREATE THE FASTAPI APP INSTANCE
-app = FastAPI(title="Mohan Furnitures API")
+app = FastAPI(title="Mohan Furnitures API", lifespan=lifespan)
 
 # Add CORS Middleware
 app.add_middleware(
@@ -194,11 +137,19 @@ async def login_for_access_token(form_data: OAuth2PasswordRequestForm = Depends(
 
 
 @app.post("/api/upload")
-async def upload_image(file: UploadFile = File(...)):
-    file_path = os.path.join(UPLOAD_DIR, file.filename)
+async def upload_image(
+    file: UploadFile = File(...),
+    admin: str = Depends(require_admin_auth),
+):
+    safe_name = os.path.basename(file.filename or "")
+    ext = os.path.splitext(safe_name)[1].lower()
+    if ext not in ALLOWED_IMAGE_EXTENSIONS:
+        raise HTTPException(status_code=400, detail=f"Unsupported image type: {ext}")
+    unique_name = f"{uuid.uuid4().hex}{ext}"
+    file_path = os.path.join(UPLOAD_DIR, unique_name)
     with open(file_path, "wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
-    return {"image_url": f"/static/uploads/{file.filename}"}
+    return {"image_url": f"/static/uploads/{unique_name}"}
 
 
 @app.get("/api/admin/products")
@@ -298,6 +249,7 @@ def create_product(
     description: Optional[str] = Form(""),
     in_stock: bool = Form(True),
     db: Session = Depends(get_db),
+    admin: str = Depends(require_admin_auth),
 ):
     product_title = name if name is not None else title
     if not product_title or not product_title.strip():
@@ -372,6 +324,7 @@ def update_product(
     title: Optional[str] = Form(None),
     description: Optional[str] = Form(""),
     db: Session = Depends(get_db),
+    admin: str = Depends(require_admin_auth),
 ):
     db_product = db.query(models.Product).filter(models.Product.id == product_id).first()
     if not db_product:
@@ -416,38 +369,14 @@ def update_product(
 
 
 @app.delete("/api/products/{product_id}")
-def delete_product(product_id: int, db: Session = Depends(get_db)):
+def delete_product(
+    product_id: int,
+    db: Session = Depends(get_db),
+    admin: str = Depends(require_admin_auth),
+):
     prod = db.query(models.Product).filter(models.Product.id == product_id).first()
     if not prod:
         raise HTTPException(status_code=404, detail="Product not found")
     db.delete(prod)
     db.commit()
     return {"message": "Product deleted successfully"}
-
-
-@app.post("/api/checkout/create-order")
-def initialize_checkout(order_data: dict):
-    total_amount = order_data.get("amount")
-    if not total_amount or total_amount <= 0:
-        raise HTTPException(status_code=400, detail="Invalid checkout amount")
-
-    razorpay_order = create_razorpay_order(total_amount)
-    return {
-        "razorpay_order_id": razorpay_order["id"],
-        "amount": razorpay_order["amount"],
-        "currency": razorpay_order["currency"],
-        "key_id": RAZORPAY_KEY_ID,
-    }
-
-@app.post("/api/checkout/verify-payment")
-def verify_payment(payload: dict):
-    order_id = payload.get("razorpay_order_id")
-    payment_id = payload.get("razorpay_payment_id")
-    signature = payload.get("razorpay_signature")
-    verify_razorpay_signature(order_id, payment_id, signature)
-    return {
-        "status": "success",
-        "message": "Payment verified and order placed successfully!",
-        "razorpay_order_id": order_id,
-        "razorpay_payment_id": payment_id,
-    }
