@@ -6,7 +6,7 @@ import urllib.parse
 
 from app.db.database import get_db
 from app.db import models
-from app.auth import require_admin_auth
+from app.auth import require_permission
 
 router = APIRouter(prefix="/api/customers", tags=["Customer Management"])
 
@@ -14,7 +14,7 @@ class CustomerNoteUpdate(BaseModel):
     customer_notes: Optional[str] = None
 
 @router.get("/")
-def get_all_customers(db: Session = Depends(get_db), admin: str = Depends(require_admin_auth)):
+def get_all_customers(db: Session = Depends(get_db), _: models.AdminUser = Depends(require_permission("customers:read"))):
     customers = db.query(models.Customer).all()
     result = []
     for c in customers:
@@ -33,7 +33,7 @@ def get_all_customers(db: Session = Depends(get_db), admin: str = Depends(requir
     return result
 
 @router.get("/{customer_id}/detail")
-def get_customer_detail(customer_id: int, db: Session = Depends(get_db), admin: str = Depends(require_admin_auth)):
+def get_customer_detail(customer_id: int, db: Session = Depends(get_db), _: models.AdminUser = Depends(require_permission("customers:read"))):
     customer = db.query(models.Customer).filter(models.Customer.id == customer_id).first()
     if not customer:
         raise HTTPException(status_code=404, detail="Customer not found")
@@ -45,7 +45,7 @@ def get_customer_detail(customer_id: int, db: Session = Depends(get_db), admin: 
     }
 
 @router.put("/{customer_id}/notes")
-def update_customer_notes(customer_id: int, payload: CustomerNoteUpdate, db: Session = Depends(get_db), admin: str = Depends(require_admin_auth)):
+def update_customer_notes(customer_id: int, payload: CustomerNoteUpdate, db: Session = Depends(get_db), _: models.AdminUser = Depends(require_permission("customers:write"))):
     customer = db.query(models.Customer).filter(models.Customer.id == customer_id).first()
     if not customer:
         raise HTTPException(status_code=404, detail="Customer not found")
@@ -55,7 +55,7 @@ def update_customer_notes(customer_id: int, payload: CustomerNoteUpdate, db: Ses
     return {"status": "success", "message": "Customer notes updated successfully"}
 
 @router.get("/whatsapp-link/{order_id}")
-def generate_whatsapp_confirmation_link(order_id: int, db: Session = Depends(get_db), admin: str = Depends(require_admin_auth)):
+def generate_whatsapp_confirmation_link(order_id: int, db: Session = Depends(get_db), _: models.AdminUser = Depends(require_permission("customers:read"))):
     order = db.query(models.Order).filter(models.Order.id == order_id).first()
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")

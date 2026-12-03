@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import Storefront from './components/Storefront';
 import AddProductForm from './components/AdminDashboard';
-import TempleDoorTransition from './components/TempleDoorTransition';
 
 export default function App() {
   const [isAdminRoute, setIsAdminRoute] = useState(window.location.hash === '#admin');
@@ -20,6 +19,20 @@ export default function App() {
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, [isAdminRoute]);
 
+  const handleLogout = useCallback(() => {
+    localStorage.removeItem('admin_token');
+    localStorage.removeItem('token');
+    setToken('');
+  }, []);
+
+  useEffect(() => {
+    const onUnauthorized = () => {
+      handleLogout();
+    };
+    window.addEventListener('admin:unauthorized', onUnauthorized);
+    return () => window.removeEventListener('admin:unauthorized', onUnauthorized);
+  }, [handleLogout]);
+
   const handleLoginSuccess = useCallback((newToken) => {
     localStorage.setItem('admin_token', newToken);
     setToken(newToken);
@@ -28,12 +41,6 @@ export default function App() {
   const handleSwitchToStore = useCallback(() => {
     setIsAdminRoute(false);
     if (window.location.hash) window.location.hash = '';
-  }, []);
-
-  const handleLogout = useCallback(() => {
-    localStorage.removeItem('admin_token');
-    localStorage.removeItem('token');
-    setToken('');
   }, []);
 
   const currentPage = isAdminRoute
@@ -53,9 +60,7 @@ export default function App() {
   return (
     <>
       {currentPage}
-      {!isAdminRoute && (
-        <TempleDoorTransition key={transitionTriggerKey} triggerKey={transitionTriggerKey} />
-      )}
+
     </>
   );
 }

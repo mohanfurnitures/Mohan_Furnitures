@@ -5,7 +5,7 @@ from pydantic import BaseModel
 
 from app.db.database import get_db
 from app.db import models
-from app.auth import require_admin_auth
+from app.auth import require_permission
 
 router = APIRouter(prefix="/api/products", tags=["Product Variants"])
 
@@ -48,7 +48,7 @@ def create_product_variant(
     product_id: int,
     variant_in: VariantCreate,
     db: Session = Depends(get_db),
-    admin: str = Depends(require_admin_auth)
+    _: models.AdminUser = Depends(require_permission("catalog:write"))
 ):
     product = db.query(models.Product).filter(models.Product.id == product_id).first()
     if not product:
@@ -72,7 +72,7 @@ def update_product_variant(
     variant_id: int,
     variant_in: VariantUpdate,
     db: Session = Depends(get_db),
-    admin: str = Depends(require_admin_auth)
+    _: models.AdminUser = Depends(require_permission("catalog:write"))
 ):
     variant = db.query(models.ProductVariant).filter(models.ProductVariant.id == variant_id).first()
     if not variant:
@@ -90,7 +90,7 @@ def update_product_variant(
 def delete_product_variant(
     variant_id: int,
     db: Session = Depends(get_db),
-    admin: str = Depends(require_admin_auth)
+    _: models.AdminUser = Depends(require_permission("catalog:write"))
 ):
     variant = db.query(models.ProductVariant).filter(models.ProductVariant.id == variant_id).first()
     if not variant:

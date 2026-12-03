@@ -4,10 +4,10 @@ import logging
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.auth import require_admin_auth
+from app.auth import require_permission
 from app.db import models
 from app.db.database import SessionLocal, get_db
 from app.services.zoho_outbox import enqueue_zoho_event
@@ -25,7 +25,8 @@ class StockAdjustmentSchema(BaseModel):
     product_id: int
     variant_id: Optional[int] = None
     transaction_type: TransactionType
-    quantity: int
+    quantity: int = Field(ge=0)
+    warehouse_location: str = "Virugambakkam Showroom"
     reference_id: Optional[str] = None
     notes: Optional[str] = None
 
@@ -53,14 +54,41 @@ def _trigger_outbox_drain_soon() -> None:
     loop.create_task(_run())
 
 
+def _get_or_create_inventory_item(
+    db: Session,
+    product_id: int,
+    variant_id: Optional[int],
+    warehouse_location: str,
+    initial_qty: int = 0,
+) -> models.InventoryItem:
+    q = db.query(models.InventoryItem).filter(
+        models.InventoryItem.product_id == product_id,
+        models.InventoryItem.variant_id == variant_id,
+        models.InventoryItem.warehouse_location == warehouse_location,
+    )
+    if db.bind and db.bind.dialect.name != "sqlite":
+        q = q.with_for_update()
+    inv = q.first()
+    if not inv:
+        inv = models.InventoryItem(
+            product_id=product_id,
+            variant_id=variant_id,
+            warehouse_location=warehouse_location,
+            quantity=initial_qty,
+            reserved_quantity=0,
+            damaged_quantity=0,
+        )
+        db.add(inv)
+        db.flush()
+    return inv
+
+
 @router.get("/")
 def get_inventory_overview(
     db: Session = Depends(get_db),
-    admin: str = Depends(require_admin_auth),
+    _: models.AdminUser = Depends(require_permission("inventory:read")),
 ):
     variants = db.query(models.ProductVariant).all()
-
-    # Compile comprehensive inventory report combining product variants and inventory records
     report = []
     for v in variants:
         inv = (
@@ -77,7 +105,7 @@ def get_inventory_overview(
                 "sku": v.sku,
                 "wood_type": v.wood_type,
                 "wood_finish": v.wood_finish,
-                "price": v.price,
+                "price": float(v.price) if v.price is not None else None,
                 "stock_quantity": v.stock_quantity,
                 "min_stock_threshold": v.min_stock_threshold,
                 "warehouse_location": (
@@ -95,22 +123,12 @@ def get_inventory_overview(
 def adjust_stock(
     adjustment: StockAdjustmentSchema,
     db: Session = Depends(get_db),
-    admin: str = Depends(require_admin_auth),
+    _: models.AdminUser = Depends(require_permission("inventory:write")),
 ):
     if adjustment.quantity < 0 or (
         adjustment.transaction_type != "ADJUSTMENT" and adjustment.quantity == 0
     ):
         raise HTTPException(status_code=400, detail="Invalid adjustment quantity")
-
-    variant = None
-    if adjustment.variant_id:
-        variant = (
-            db.query(models.ProductVariant)
-            .filter(models.ProductVariant.id == adjustment.variant_id)
-            .first()
-        )
-        if not variant:
-            raise HTTPException(status_code=404, detail="Product variant not found")
 
     product = (
         db.query(models.Product)
@@ -120,21 +138,51 @@ def adjust_stock(
     if not product:
         raise HTTPException(status_code=404, detail="Product not found")
 
-    previous_stock = variant.stock_quantity if variant else None
+    variant = None
+    if adjustment.variant_id is not None:
+        vq = db.query(models.ProductVariant).filter(
+            models.ProductVariant.id == adjustment.variant_id,
+            models.ProductVariant.product_id == product.id,
+        )
+        if db.bind and db.bind.dialect.name != "sqlite":
+            vq = vq.with_for_update()
+        variant = vq.first()
+        if not variant:
+            raise HTTPException(status_code=404, detail="Product variant not found")
 
-    # Update variant stock quantity based on transaction type
+    previous_stock = variant.stock_quantity if variant else None
+    inv = _get_or_create_inventory_item(
+        db=db,
+        product_id=product.id,
+        variant_id=variant.id if variant else None,
+        warehouse_location=adjustment.warehouse_location,
+        initial_qty=variant.stock_quantity if variant else 0,
+    )
+
     if variant:
         if adjustment.transaction_type in ("INWARD", "RETURN"):
             variant.stock_quantity += adjustment.quantity
-        elif adjustment.transaction_type in ("OUTWARD", "DAMAGED"):
+            inv.quantity += adjustment.quantity
+        elif adjustment.transaction_type == "OUTWARD":
             if variant.stock_quantity < adjustment.quantity:
                 raise HTTPException(
                     status_code=400,
-                    detail="Insufficient stock for outward/damage transaction",
+                    detail="Insufficient stock for outward transaction",
                 )
             variant.stock_quantity -= adjustment.quantity
+            inv.quantity = max(0, inv.quantity - adjustment.quantity)
+        elif adjustment.transaction_type == "DAMAGED":
+            if variant.stock_quantity < adjustment.quantity:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Insufficient stock for damage transaction",
+                )
+            variant.stock_quantity -= adjustment.quantity
+            inv.quantity = max(0, inv.quantity - adjustment.quantity)
+            inv.damaged_quantity = (inv.damaged_quantity or 0) + adjustment.quantity
         elif adjustment.transaction_type == "ADJUSTMENT":
             variant.stock_quantity = adjustment.quantity
+            inv.quantity = adjustment.quantity
 
         product.in_stock = variant.stock_quantity > 0
 
@@ -184,7 +232,7 @@ def adjust_stock(
 @router.get("/transactions")
 def get_inventory_transactions(
     db: Session = Depends(get_db),
-    admin: str = Depends(require_admin_auth),
+    _: models.AdminUser = Depends(require_permission("inventory:read")),
 ):
     return (
         db.query(models.InventoryTransaction)
@@ -198,7 +246,7 @@ def get_inventory_transactions(
 async def admin_sync_zoho_items(
     req: ZohoItemSyncRequest,
     db: Session = Depends(get_db),
-    admin: str = Depends(require_admin_auth),
+    _: models.AdminUser = Depends(require_permission("inventory:write")),
 ):
     """Admin-triggered Zoho Books item/stock pull (never called on customer traffic)."""
     summary = await sync_inventory_to_db(db, create_missing=req.create_missing)
@@ -209,7 +257,7 @@ async def admin_sync_zoho_items(
 def get_zoho_outbox_status(
     limit: int = 50,
     db: Session = Depends(get_db),
-    admin: str = Depends(require_admin_auth),
+    _: models.AdminUser = Depends(require_permission("inventory:read")),
 ):
     safe_limit = max(1, min(limit, 200))
     events = (
@@ -239,7 +287,7 @@ def get_zoho_outbox_status(
 @router.post("/zoho/outbox/retry")
 async def retry_failed_zoho_outbox(
     db: Session = Depends(get_db),
-    admin: str = Depends(require_admin_auth),
+    _: models.AdminUser = Depends(require_permission("inventory:write")),
 ):
     now = datetime.datetime.utcnow()
     failed_events = (

@@ -27,6 +27,7 @@ export default function AdminDashboard({
   const [loginUsername, setLoginUsername] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [loginError, setLoginError] = useState('');
+  const [catalogError, setCatalogError] = useState('');
   const [loggingIn, setLoggingIn] = useState(false);
   const [products, setProducts] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -48,14 +49,29 @@ export default function AdminDashboard({
     setImageItems([]);
     setFormData(INITIAL_FORM);
     setEditingProductId(null);
+    setCatalogError('');
     onLogout?.();
   }, [onLogout]);
 
-  const handleUnauthorized = useCallback((res) => {
-    if (res.status !== 401 && res.status !== 403) return false;
-    handleLogout();
-    setLoginError(AUTH_EXPIRED_MESSAGE);
-    return true;
+  useEffect(() => {
+    setAuthToken(token || localStorage.getItem('admin_token') || localStorage.getItem('token') || '');
+  }, [token]);
+
+  const handleAuthResponse = useCallback(async (res) => {
+    if (res.status === 401) {
+      handleLogout();
+      setLoginError(AUTH_EXPIRED_MESSAGE);
+      return true;
+    }
+    if (res.status === 403) {
+      const errData = await res.clone().json().catch(() => ({}));
+      const msg = typeof errData?.detail === 'string' && errData.detail.trim()
+        ? errData.detail.trim()
+        : 'You do not have permission to perform this action.';
+      setLoginError(msg);
+      return true;
+    }
+    return false;
   }, [handleLogout]);
 
   const handleAdminLogin = async (e) => {
@@ -92,19 +108,30 @@ export default function AdminDashboard({
   const fetchProducts = useCallback(async () => {
     if (!authToken) return;
     setLoading(true);
+    setCatalogError('');
     try {
       const res = await fetch(`${API_BASE}/api/admin/products?include_hidden=true`, {
         headers: { Authorization: `Bearer ${authToken}` },
       });
-      if (handleUnauthorized(res)) return;
-      if (!res.ok) throw new Error(await res.text());
-      setProducts(await res.json());
+      if (await handleAuthResponse(res)) return;
+      if (!res.ok) {
+        const errText = await res.text();
+        throw new Error(errText || `HTTP ${res.status}`);
+      }
+      const data = await res.json();
+      setProducts(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error('Failed to load catalog products', err);
+      const msg = err?.userMessage || err?.message || 'Unable to load catalog products.';
+      setCatalogError(msg);
+      if (!products.length) {
+        handleLogout();
+        setLoginError(`Could not verify session or load catalog (${msg}). Please sign in.`);
+      }
     } finally {
       setLoading(false);
     }
-  }, [authToken, handleUnauthorized]);
+  }, [authToken, handleAuthResponse, handleLogout, products.length]);
 
   useEffect(() => {
     void fetchProducts();
@@ -203,7 +230,14 @@ export default function AdminDashboard({
       headers: authHeaders,
       body: fd,
     });
-    if (handleUnauthorized(res)) throw new Error(AUTH_EXPIRED_MESSAGE);
+    if (await handleAuthResponse(res)) {
+        const errData = await res.clone().json().catch(() => ({}));
+        throw new Error(
+          typeof errData?.detail === 'string' && errData.detail.trim()
+            ? errData.detail.trim()
+            : AUTH_EXPIRED_MESSAGE
+        );
+      }
     if (!res.ok) throw new Error(await res.text());
     const data = await res.json();
     return data.image_url;
@@ -241,7 +275,14 @@ export default function AdminDashboard({
             view_images: finalAngles,
           }),
         });
-        if (handleUnauthorized(res)) throw new Error(AUTH_EXPIRED_MESSAGE);
+        if (await handleAuthResponse(res)) {
+        const errData = await res.clone().json().catch(() => ({}));
+        throw new Error(
+          typeof errData?.detail === 'string' && errData.detail.trim()
+            ? errData.detail.trim()
+            : AUTH_EXPIRED_MESSAGE
+        );
+      }
         if (!res.ok) throw new Error(await res.text());
       } else {
         const payload = new FormData();
@@ -263,7 +304,14 @@ export default function AdminDashboard({
           headers,
           body: payload,
         });
-        if (handleUnauthorized(res)) throw new Error(AUTH_EXPIRED_MESSAGE);
+        if (await handleAuthResponse(res)) {
+        const errData = await res.clone().json().catch(() => ({}));
+        throw new Error(
+          typeof errData?.detail === 'string' && errData.detail.trim()
+            ? errData.detail.trim()
+            : AUTH_EXPIRED_MESSAGE
+        );
+      }
         if (!res.ok) throw new Error(await res.text());
       }
 
@@ -287,7 +335,14 @@ export default function AdminDashboard({
         method: 'DELETE',
         headers: { Authorization: `Bearer ${authToken}` },
       });
-      if (handleUnauthorized(res)) throw new Error(AUTH_EXPIRED_MESSAGE);
+      if (await handleAuthResponse(res)) {
+        const errData = await res.clone().json().catch(() => ({}));
+        throw new Error(
+          typeof errData?.detail === 'string' && errData.detail.trim()
+            ? errData.detail.trim()
+            : AUTH_EXPIRED_MESSAGE
+        );
+      }
       if (!res.ok) throw new Error(await res.text());
       if (editingProductId === id) resetForm();
       await fetchProducts();
@@ -312,7 +367,14 @@ export default function AdminDashboard({
         headers,
         body: JSON.stringify({ hidden }),
       });
-      if (handleUnauthorized(res)) throw new Error(AUTH_EXPIRED_MESSAGE);
+      if (await handleAuthResponse(res)) {
+        const errData = await res.clone().json().catch(() => ({}));
+        throw new Error(
+          typeof errData?.detail === 'string' && errData.detail.trim()
+            ? errData.detail.trim()
+            : AUTH_EXPIRED_MESSAGE
+        );
+      }
       if (!res.ok) throw new Error(await res.text());
       if (editingProductId === product.id) {
         setFormData((current) => ({ ...current, hidden }));
@@ -403,6 +465,12 @@ export default function AdminDashboard({
           </button>
         </div>
       </header>
+
+      {catalogError && (
+        <div className="admin-login-error" role="alert" style={{ margin: '12px 24px 0' }}>
+          {catalogError}
+        </div>
+      )}
 
       <div className="erp-split-view">
         {/* Left: Product Form + Multi-Angle Image Manager */}

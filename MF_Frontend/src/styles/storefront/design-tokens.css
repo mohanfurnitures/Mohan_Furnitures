@@ -1,0 +1,44 @@
+.mf-storefront {
+  --mf-color-background-primary: #F7F4EE;
+  --mf-color-background-secondary: #E8DFD1;
+  --mf-color-text-primary: #303A2B;
+  --mf-color-text-secondary: #655C50;
+  --mf-color-accent-walnut: #75452F;
+  --mf-color-accent-oak: #A7794D;
+  --mf-color-border: #E5DED3;
+  --mf-color-white: #FFFFFF;
+
+  --mf-font-heading: 'Cormorant Garamond', Georgia, serif;
+  --mf-font-body: 'DM Sans', sans-serif;
+  --mf-font-weight-heading: 500;
+  --mf-font-weight-heading-strong: 600;
+  --mf-font-weight-body: 400;
+  --mf-font-weight-body-medium: 500;
+  --mf-font-weight-button: 600;
+  --mf-font-weight-button-strong: 700;
+
+  --mf-space-1: 0.25rem;
+  --mf-space-2: 0.5rem;
+  --mf-space-3: 0.75rem;
+  --mf-space-4: 1rem;
+  --mf-space-5: 1.5rem;
+  --mf-space-6: 2rem;
+  --mf-space-7: 3rem;
+  --mf-space-8: 4rem;
+
+  --mf-radius-small: 0.25rem;
+  --mf-radius-medium: 0.625rem;
+  --mf-radius-large: 1rem;
+
+  --mf-shadow-card: 0 2px 12px rgba(48, 58, 43, 0.06);
+  --mf-shadow-elevated: 0 12px 32px rgba(48, 58, 43, 0.12);
+
+  --mf-content-width: 75rem;
+  --mf-content-width-wide: 90rem;
+  --mf-page-gutter: 1.25rem;
+  --mf-page-gutter-wide: 2.5rem;
+
+  --mf-breakpoint-mobile: 30rem;
+  --mf-breakpoint-tablet: 48rem;
+  --mf-breakpoint-desktop: 64rem;
+}

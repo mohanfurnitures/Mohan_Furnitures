@@ -2,7 +2,6 @@ import asyncio
 from contextlib import asynccontextmanager
 import logging
 import os
-import shutil
 import uuid
 from typing import List, Optional
 
@@ -15,12 +14,11 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, selectinload
 
 from app.auth import (
-    ADMIN_PASSWORD_HASH,
-    ADMIN_USERNAME,
     Token,
+    authenticate_admin_user,
     create_access_token,
     require_admin_auth,
-    verify_password,
+    require_permission,
 )
 from app.db import models
 from app.db.database import SessionLocal, engine, get_db
@@ -44,8 +42,38 @@ UPLOAD_DIR = os.path.join(STATIC_DIR, "uploads")
 os.makedirs(STATIC_DIR, exist_ok=True)
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
-ALLOWED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".avif"}
+MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_BYTES", str(10 * 1024 * 1024)))  # 10 MB default
 ZOHO_OUTBOX_POLL_SECONDS = float(os.getenv("ZOHO_OUTBOX_POLL_SECONDS", "10.0"))
+
+
+def detect_image_extension(data: bytes) -> Optional[str]:
+    if data.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return ".webp"
+    if len(data) >= 12 and data[4:8] == b"ftyp" and data[8:12] in {b"avif", b"avis", b"mif1", b"msf1"}:
+        return ".avif"
+    return None
+
+
+async def read_validated_upload(upload: UploadFile) -> tuple[bytes, str]:
+    content = await upload.read(MAX_UPLOAD_BYTES + 1)
+    if not content:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Uploaded file exceeds maximum allowed size of {MAX_UPLOAD_BYTES} bytes.",
+        )
+    ext = detect_image_extension(content)
+    if not ext:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid or unsupported image file signature.",
+        )
+    return content, ext
 
 
 def remove_uploaded_files(file_paths: List[str]):
@@ -76,7 +104,9 @@ async def _zoho_outbox_loop(stop_event: asyncio.Event):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    models.Base.metadata.create_all(bind=engine)
+    env_name = os.getenv("ENV", "development").lower()
+    if env_name == "test" and engine.dialect.name == "sqlite":
+        models.Base.metadata.create_all(bind=engine)
     stop_event = asyncio.Event()
     worker_task = asyncio.create_task(_zoho_outbox_loop(stop_event))
     try:
@@ -86,22 +116,24 @@ async def lifespan(app: FastAPI):
         await worker_task
 
 
-# CREATE THE FASTAPI APP INSTANCE
 app = FastAPI(title="Mohan Furnitures API", lifespan=lifespan)
 
-# Add CORS Middleware
+allowed_origins = [
+    origin.strip()
+    for origin in os.getenv("CORS_ALLOW_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")
+    if origin.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=allowed_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
 )
 
-# Mount Static Files (Once)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
-# Register all ERP routers
 app.include_router(variants_router)
 app.include_router(inventory_router)
 app.include_router(orders_router)
@@ -123,16 +155,23 @@ class AdminProductUpdateSchema(BaseModel):
     open_door_image: Optional[str] = None
 
 
-# Routes
 @app.post("/api/auth/token", response_model=Token)
-async def login_for_access_token(form_data: OAuth2PasswordRequestForm = Depends()):
-    if form_data.username != ADMIN_USERNAME or not verify_password(form_data.password, ADMIN_PASSWORD_HASH):
+async def login_for_access_token(
+    form_data: OAuth2PasswordRequestForm = Depends(),
+    db: Session = Depends(get_db),
+):
+    admin_user = authenticate_admin_user(db, form_data.username, form_data.password)
+    if not admin_user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect admin username or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    access_token = create_access_token(data={"sub": form_data.username})
+    access_token = create_access_token(
+        subject=admin_user.username,
+        roles=admin_user.roles or [],
+        permissions=admin_user.permissions or [],
+    )
     return {"access_token": access_token, "token_type": "bearer"}
 
 
@@ -141,14 +180,11 @@ async def upload_image(
     file: UploadFile = File(...),
     admin: str = Depends(require_admin_auth),
 ):
-    safe_name = os.path.basename(file.filename or "")
-    ext = os.path.splitext(safe_name)[1].lower()
-    if ext not in ALLOWED_IMAGE_EXTENSIONS:
-        raise HTTPException(status_code=400, detail=f"Unsupported image type: {ext}")
+    content, ext = await read_validated_upload(file)
     unique_name = f"{uuid.uuid4().hex}{ext}"
     file_path = os.path.join(UPLOAD_DIR, unique_name)
     with open(file_path, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
+        buffer.write(content)
     return {"image_url": f"/static/uploads/{unique_name}"}
 
 
@@ -174,7 +210,7 @@ def admin_update_product(
     product_id: int,
     payload: AdminProductUpdateSchema,
     db: Session = Depends(get_db),
-    admin: str = Depends(require_admin_auth),
+    admin_user: models.AdminUser = Depends(require_permission("products:write")),
 ):
     product = db.query(models.Product).filter(models.Product.id == product_id).first()
     if not product:
@@ -211,7 +247,7 @@ def get_products(db: Session = Depends(get_db)):
             "title": product.title,
             "name": product.title,
             "category": product.category,
-            "price": product.price,
+            "price": float(product.price) if product.price is not None else None,
             "description": product.description,
             "image_url": product.image_url,
             "in_stock": product.in_stock,
@@ -225,7 +261,7 @@ def get_products(db: Session = Depends(get_db)):
                     "wood_finish": variant.wood_finish,
                     "colour": variant.colour,
                     "dimensions": variant.dimensions,
-                    "price": variant.price,
+                    "price": float(variant.price) if variant.price is not None else None,
                     "stock_quantity": variant.stock_quantity,
                     "variant_images": variant.variant_images,
                 }
@@ -237,7 +273,7 @@ def get_products(db: Session = Depends(get_db)):
 
 
 @app.post("/api/products")
-def create_product(
+async def create_product(
     category: str = Form(...),
     price: float = Form(...),
     images: List[UploadFile] = File([]),
@@ -249,7 +285,7 @@ def create_product(
     description: Optional[str] = Form(""),
     in_stock: bool = Form(True),
     db: Session = Depends(get_db),
-    admin: str = Depends(require_admin_auth),
+    admin_user: models.AdminUser = Depends(require_permission("products:write")),
 ):
     product_title = name if name is not None else title
     if not product_title or not product_title.strip():
@@ -259,31 +295,32 @@ def create_product(
     product_code_value = product_code_value.strip() if product_code_value else None
     image_files = [image for image in images if image.filename]
 
-    extensions = []
+    validated_images: List[tuple[bytes, str]] = []
     for image in image_files:
-        extension = os.path.splitext(os.path.basename(image.filename or ""))[1].lower() or ".jpeg"
-        if extension not in ALLOWED_IMAGE_EXTENSIONS:
-            raise HTTPException(status_code=400, detail=f"Unsupported image type: {extension}")
-        extensions.append(extension)
+        validated_images.append(await read_validated_upload(image))
+
+    validated_open_door: Optional[tuple[bytes, str]] = None
+    if open_door_image and open_door_image.filename:
+        validated_open_door = await read_validated_upload(open_door_image)
 
     saved_file_paths = []
     saved_image_paths = []
     saved_open_door_image = None
     try:
-        for image, extension in zip(image_files, extensions):
-            unique_name = f"{uuid.uuid4().hex}{extension}"
+        for content, ext in validated_images:
+            unique_name = f"{uuid.uuid4().hex}{ext}"
             file_path = os.path.join(UPLOAD_DIR, unique_name)
             saved_file_paths.append(file_path)
             with open(file_path, "wb") as buffer:
-                shutil.copyfileobj(image.file, buffer)
+                buffer.write(content)
             saved_image_paths.append(f"/static/uploads/{unique_name}")
-        if open_door_image and open_door_image.filename:
-            ext = os.path.splitext(os.path.basename(open_door_image.filename))[1].lower() or ".jpeg"
+        if validated_open_door is not None:
+            content, ext = validated_open_door
             unique_name = f"open_{uuid.uuid4().hex}{ext}"
             file_path = os.path.join(UPLOAD_DIR, unique_name)
             saved_file_paths.append(file_path)
             with open(file_path, "wb") as buffer:
-                shutil.copyfileobj(open_door_image.file, buffer)
+                buffer.write(content)
             saved_open_door_image = f"/static/uploads/{unique_name}"
     except OSError as error:
         remove_uploaded_files(saved_file_paths)
@@ -312,7 +349,7 @@ def create_product(
 
 
 @app.put("/api/products/{product_id}")
-def update_product(
+async def update_product(
     product_id: int,
     category: str = Form(...),
     price: float = Form(...),
@@ -324,7 +361,7 @@ def update_product(
     title: Optional[str] = Form(None),
     description: Optional[str] = Form(""),
     db: Session = Depends(get_db),
-    admin: str = Depends(require_admin_auth),
+    admin_user: models.AdminUser = Depends(require_permission("products:write")),
 ):
     db_product = db.query(models.Product).filter(models.Product.id == product_id).first()
     if not db_product:
@@ -342,25 +379,32 @@ def update_product(
         db_product.product_code = (sku or product_code).strip()
 
     image_files = [image for image in images if image.filename]
-    if image_files:
+    validated_images: List[tuple[bytes, str]] = []
+    for image in image_files:
+        validated_images.append(await read_validated_upload(image))
+
+    validated_open_door: Optional[tuple[bytes, str]] = None
+    if open_door_image and open_door_image.filename:
+        validated_open_door = await read_validated_upload(open_door_image)
+
+    if validated_images:
         saved_image_paths = []
-        for image in image_files:
-            extension = os.path.splitext(os.path.basename(image.filename or ""))[1].lower() or ".jpeg"
-            unique_name = f"{uuid.uuid4().hex}{extension}"
+        for content, ext in validated_images:
+            unique_name = f"{uuid.uuid4().hex}{ext}"
             file_path = os.path.join(UPLOAD_DIR, unique_name)
             with open(file_path, "wb") as buffer:
-                shutil.copyfileobj(image.file, buffer)
+                buffer.write(content)
             saved_image_paths.append(f"/static/uploads/{unique_name}")
 
         db_product.view_images = saved_image_paths
         db_product.image_url = saved_image_paths[0]
 
-    if open_door_image and open_door_image.filename:
-        ext = os.path.splitext(os.path.basename(open_door_image.filename))[1].lower() or ".jpeg"
+    if validated_open_door is not None:
+        content, ext = validated_open_door
         unique_name = f"open_{uuid.uuid4().hex}{ext}"
         file_path = os.path.join(UPLOAD_DIR, unique_name)
         with open(file_path, "wb") as buffer:
-            shutil.copyfileobj(open_door_image.file, buffer)
+            buffer.write(content)
         db_product.open_door_image = f"/static/uploads/{unique_name}"
 
     db.commit()
@@ -372,7 +416,7 @@ def update_product(
 def delete_product(
     product_id: int,
     db: Session = Depends(get_db),
-    admin: str = Depends(require_admin_auth),
+    admin_user: models.AdminUser = Depends(require_permission("products:write")),
 ):
     prod = db.query(models.Product).filter(models.Product.id == product_id).first()
     if not prod:

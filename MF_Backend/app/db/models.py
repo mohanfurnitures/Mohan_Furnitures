@@ -3,16 +3,18 @@ from sqlalchemy import (
     Boolean,
     Column,
     DateTime,
-    Float,
     ForeignKey,
     Integer,
     JSON,
+    Numeric,
     String,
     Text,
     false,
 )
 from sqlalchemy.orm import relationship
 from app.db.database import Base
+
+MONEY = Numeric(12, 2)
 
 
 class Product(Base):
@@ -23,7 +25,7 @@ class Product(Base):
     product_code = Column(String, unique=True, index=True, nullable=True)
     title = Column(String, index=True)
     category = Column(String, index=True)
-    price = Column(Float)
+    price = Column(MONEY, nullable=True)
     description = Column(Text, nullable=True)
     image_url = Column(String, nullable=True)
     in_stock = Column(Boolean, default=True)
@@ -41,12 +43,12 @@ class ProductVariant(Base):
     id = Column(Integer, primary_key=True, index=True)
     product_id = Column(Integer, ForeignKey("products.id", ondelete="CASCADE"), nullable=False)
     sku = Column(String, unique=True, index=True, nullable=False)
-    wood_type = Column(String, nullable=True)     # e.g., Teak, Rosewood, Sheesham
-    wood_finish = Column(String, nullable=True)   # Natural, Teak, Walnut, Honey, Dark Brown
+    wood_type = Column(String, nullable=True)
+    wood_finish = Column(String, nullable=True)
     colour = Column(String, nullable=True)
     dimensions = Column(String, nullable=True)
     customization_options = Column(JSON, default=dict)
-    price = Column(Float, nullable=False)
+    price = Column(MONEY, nullable=False)
     stock_quantity = Column(Integer, default=0, nullable=False)
     min_stock_threshold = Column(Integer, default=5, nullable=False)
     variant_images = Column(JSON, default=list)
@@ -75,9 +77,9 @@ class InventoryTransaction(Base):
     id = Column(Integer, primary_key=True, index=True)
     product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
     variant_id = Column(Integer, ForeignKey("product_variants.id"), nullable=True)
-    transaction_type = Column(String, nullable=False)  # INWARD, OUTWARD, ADJUSTMENT, RETURN, DAMAGED
+    transaction_type = Column(String, nullable=False)
     quantity = Column(Integer, nullable=False)
-    reference_id = Column(String, nullable=True)      # Order ID or Purchase Order ID
+    reference_id = Column(String, nullable=True)
     notes = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
@@ -91,7 +93,7 @@ class Customer(Base):
     email = Column(String, unique=True, index=True, nullable=True)
     phone = Column(String, unique=True, index=True, nullable=False)
     address = Column(Text, nullable=True)
-    total_purchase_value = Column(Float, default=0.0)
+    total_purchase_value = Column(MONEY, default=0, nullable=False)
     customer_notes = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
@@ -103,15 +105,15 @@ class Order(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     order_reference = Column(String, unique=True, index=True, nullable=False)
+    idempotency_key = Column(String, unique=True, index=True, nullable=True)
     customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True)
-    status = Column(String, default="Pending", index=True)  # Pending, Payment Processing, Paid, Processing, Shipped, Delivered, Cancelled, Refunded
-    total_amount = Column(Float, nullable=False)
+    status = Column(String, default="Pending", index=True)
+    total_amount = Column(MONEY, nullable=False)
     shipping_address = Column(Text, nullable=False)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
-    # Zoho Books sync state for sequential idempotency
     zoho_invoice_id = Column(String, unique=True, index=True, nullable=True)
-    zoho_sync_status = Column(String, default="pending", index=True, nullable=False)  # pending, synced, failed
+    zoho_sync_status = Column(String, default="pending", index=True, nullable=False)
     zoho_sync_error = Column(Text, nullable=True)
     zoho_synced_at = Column(DateTime, nullable=True)
 
@@ -129,7 +131,7 @@ class OrderItem(Base):
     product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
     variant_id = Column(Integer, ForeignKey("product_variants.id"), nullable=True)
     quantity = Column(Integer, nullable=False)
-    unit_price = Column(Float, nullable=False)
+    unit_price = Column(MONEY, nullable=False)
 
     order = relationship("Order", back_populates="items")
     variant = relationship("ProductVariant", back_populates="order_items")
@@ -144,8 +146,8 @@ class Payment(Base):
     razorpay_payment_id = Column(String, unique=True, index=True, nullable=True)
     razorpay_signature = Column(String, nullable=True)
     zoho_payment_id = Column(String, unique=True, index=True, nullable=True)
-    amount = Column(Float, nullable=False)
-    status = Column(String, default="Created")  # Created, Captured, Failed, Refunded
+    amount = Column(MONEY, nullable=False)
+    status = Column(String, default="Created")
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
     order = relationship("Order", back_populates="payment")
@@ -170,8 +172,8 @@ class PurchaseOrder(Base):
     id = Column(Integer, primary_key=True, index=True)
     po_reference = Column(String, unique=True, index=True, nullable=False)
     supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=False)
-    status = Column(String, default="Draft")  # Draft, Sent, Received, Cancelled
-    total_cost = Column(Float, nullable=False)
+    status = Column(String, default="Draft")
+    total_cost = Column(MONEY, nullable=False)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
     supplier = relationship("Supplier", back_populates="purchase_orders")
@@ -186,7 +188,7 @@ class PurchaseOrderItem(Base):
     product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
     variant_id = Column(Integer, ForeignKey("product_variants.id"), nullable=True)
     quantity = Column(Integer, nullable=False)
-    unit_cost = Column(Float, nullable=False)
+    unit_cost = Column(MONEY, nullable=False)
 
     purchase_order = relationship("PurchaseOrder", back_populates="items")
 
@@ -208,7 +210,7 @@ class VisitorEvent(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     session_id = Column(Integer, ForeignKey("visitor_sessions.id", ondelete="CASCADE"), nullable=False)
-    event_type = Column(String, nullable=False)  # PAGE_VIEW, PRODUCT_VIEW, ADD_TO_CART, CHECKOUT_INITIATED
+    event_type = Column(String, nullable=False)
     event_data = Column(JSON, default=dict)
     timestamp = Column(DateTime, default=datetime.datetime.utcnow)
 
@@ -241,19 +243,49 @@ class UserRole(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     username = Column(String, unique=True, index=True, nullable=False)
-    role = Column(String, nullable=False)  # Super Admin, Admin, Inventory Manager, Sales Manager, Accountant, Staff
+    role = Column(String, nullable=False)
     permissions = Column(JSON, default=list)
+
+
+class AdminUser(Base):
+    __tablename__ = "admin_users"
+
+    id = Column(Integer, primary_key=True, index=True)
+    username = Column(String, unique=True, index=True, nullable=False)
+    email = Column(String, unique=True, index=True, nullable=True)
+    password_hash = Column(Text, nullable=False)
+    roles = Column(JSON, default=list)
+    permissions = Column(JSON, default=list)
+    mfa_enabled = Column(Boolean, default=False, nullable=False)
+    totp_secret = Column(String, nullable=True)
+    failed_login_attempts = Column(Integer, default=0, nullable=False)
+    locked_until = Column(DateTime, nullable=True)
+    is_active = Column(Boolean, default=True, nullable=False)
+    last_login_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
+
+
+class RefreshToken(Base):
+    __tablename__ = "refresh_tokens"
+
+    id = Column(Integer, primary_key=True, index=True)
+    admin_user_id = Column(Integer, ForeignKey("admin_users.id", ondelete="CASCADE"), nullable=False)
+    family_id = Column(String, index=True, nullable=False)
+    token_hash = Column(String, unique=True, index=True, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    revoked_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
 
 
 class ZohoOutboxEvent(Base):
     __tablename__ = "zoho_outbox_events"
 
     id = Column(Integer, primary_key=True, index=True)
-    event_type = Column(String, index=True, nullable=False)   # order.paid, order.cancelled, order.refunded
-    entity_type = Column(String, index=True, nullable=False)  # order
+    event_type = Column(String, index=True, nullable=False)
+    entity_type = Column(String, index=True, nullable=False)
     entity_id = Column(Integer, index=True, nullable=False)
     payload_json = Column(Text, nullable=False)
-    status = Column(String, default="pending", index=True, nullable=False)  # pending, processing, synced, failed
+    status = Column(String, default="pending", index=True, nullable=False)
     attempts = Column(Integer, default=0, nullable=False)
     max_attempts = Column(Integer, default=6, nullable=False)
     next_retry_at = Column(DateTime, default=datetime.datetime.utcnow, index=True, nullable=False)

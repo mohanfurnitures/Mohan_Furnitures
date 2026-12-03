@@ -175,7 +175,36 @@ class ZohoBooksClient:
                 await asyncio.sleep(delay)
                 continue
 
-            response.raise_for_status()
+            if response.is_error:
+                detail = ""
+                try:
+                    error_json = response.json()
+                except ValueError:
+                    response_text = (response.text or "").strip()
+                    if response_text:
+                        detail = f" [{response_text[:300]}]"
+                else:
+                    if isinstance(error_json, dict):
+                        code = error_json.get("code")
+                        message = error_json.get("message")
+                        if code is not None or message:
+                            detail = f" [Zoho code={code}: {message}]"
+                        else:
+                            detail = f" [{error_json}]"
+                    else:
+                        response_text = (response.text or "").strip()
+                        if response_text:
+                            detail = f" [{response_text[:300]}]"
+
+                try:
+                    response.raise_for_status()
+                except httpx.HTTPStatusError as exc:
+                    raise httpx.HTTPStatusError(
+                        f"{exc}{detail}",
+                        request=exc.request,
+                        response=exc.response,
+                    ) from exc
+
             return response.json()
 
 

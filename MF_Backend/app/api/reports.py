@@ -8,7 +8,7 @@ import io
 
 from app.db.database import get_db
 from app.db import models
-from app.auth import require_admin_auth
+from app.auth import require_permission
 
 router = APIRouter(prefix="/api/reports", tags=["Sales Analytics & Reports"])
 
@@ -16,7 +16,7 @@ INVOICE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fil
 os.makedirs(INVOICE_DIR, exist_ok=True)
 
 @router.get("/analytics")
-def get_sales_analytics(db: Session = Depends(get_db), admin: str = Depends(require_admin_auth)):
+def get_sales_analytics(db: Session = Depends(get_db), _: models.AdminUser = Depends(require_permission("reports:read"))):
     orders = db.query(models.Order).all()
     total_revenue = sum(o.total_amount for o in orders if o.status in ["Paid", "Processing", "Shipped", "Delivered"])
     total_orders = len(orders)
@@ -42,7 +42,7 @@ def get_sales_analytics(db: Session = Depends(get_db), admin: str = Depends(requ
     }
 
 @router.get("/export/csv")
-def export_sales_csv(db: Session = Depends(get_db), admin: str = Depends(require_admin_auth)):
+def export_sales_csv(db: Session = Depends(get_db), _: models.AdminUser = Depends(require_permission("reports:read"))):
     orders = db.query(models.Order).all()
     
     output = io.StringIO()
@@ -68,7 +68,7 @@ def export_sales_csv(db: Session = Depends(get_db), admin: str = Depends(require
     return FileResponse(file_path, media_type="text/csv", filename="mohan_furnitures_sales_report.csv")
 
 @router.get("/invoice/{order_id}")
-def generate_order_invoice(order_id: int, db: Session = Depends(get_db), admin: str = Depends(require_admin_auth)):
+def generate_order_invoice(order_id: int, db: Session = Depends(get_db), _: models.AdminUser = Depends(require_permission("reports:read"))):
     order = db.query(models.Order).filter(models.Order.id == order_id).first()
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")

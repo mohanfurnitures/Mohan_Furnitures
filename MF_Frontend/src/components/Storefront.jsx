@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import API from '../api/axios';
 import logoImg from '../assets/MohanFurnituresLogoV2.png';
 import ProductViewer from './ProductViewer';
+import '../styles/storefront/design-tokens.css';
 import './Storefront.css';
 
 const API_ORIGIN = (
@@ -16,6 +17,19 @@ const resolveStoreImage = (imageUrl) => {
   if (trimmed.startsWith('/')) return `${API_ORIGIN}${trimmed}`;
   return `${API_ORIGIN}/${trimmed}`;
 };
+
+const normalizeSearchText = (value) =>
+  String(value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+
+const normalizeSearchToken = (token) =>
+  token.length > 3 && token.endsWith('s') && !/(ss|us|is)$/.test(token)
+    ? token.slice(0, -1)
+    : token;
+
+const getSearchTokens = (value) =>
+  normalizeSearchText(value)
+    .match(/[a-z0-9]+/g)
+    ?.map(normalizeSearchToken) || [];
 
 const getCartItemKey = (item) =>
   `${item.id}-${item.selectedVariant?.id ?? 'base'}-${item.selectedFinish ?? ''}`;
@@ -84,15 +98,19 @@ export default function Storefront() {
   }, []);
 
   // Filter products based on category and search query
+  const searchTokens = getSearchTokens(searchQuery);
   const filteredProducts = products.filter((p) => {
     const matchesCat =
       selectedCategory === 'All' ||
       inferCategory(p).toLowerCase() === selectedCategory.toLowerCase();
-    const q = searchQuery.toLowerCase();
-    const title = (p.title || p.name || '').toLowerCase();
-    const code = (p.product_code || p.sku || '').toLowerCase();
-    const desc = (p.description || '').toLowerCase();
-    const matchesSearch = !q || title.includes(q) || code.includes(q) || desc.includes(q);
+    const searchableTokens = new Set([
+      ...getSearchTokens(p.title),
+      ...getSearchTokens(p.name),
+      ...getSearchTokens(p.product_code),
+      ...getSearchTokens(p.sku),
+      ...getSearchTokens(p.description),
+    ]);
+    const matchesSearch = searchTokens.every((token) => searchableTokens.has(token));
     return matchesCat && matchesSearch;
   });
 
@@ -219,7 +237,8 @@ export default function Storefront() {
           } catch (err) {
             console.error('Payment verification error:', err);
             alert(
-              err.response?.data?.detail ||
+              err?.userMessage ||
+                err?.response?.data?.detail ||
                 'Payment verification failed. Please contact support.'
             );
           }
@@ -242,7 +261,8 @@ export default function Storefront() {
     } catch (err) {
       console.error('Payment Error:', err);
       alert(
-        err.response?.data?.detail ||
+        err?.userMessage ||
+          err?.response?.data?.detail ||
           'Could not initialize gateway. Check backend connection.'
       );
     } finally {
@@ -251,7 +271,7 @@ export default function Storefront() {
   };
 
   return (
-    <div style={{ width: '100%', minHeight: '100vh', background: '#F7F8F6', color: '#392D23', fontFamily: "'Plus Jakarta Sans', sans-serif" }}>
+    <div className="mf-storefront" style={{ width: '100%', minHeight: '100vh', background: '#F7F8F6', color: '#392D23', fontFamily: "'Plus Jakarta Sans', sans-serif" }}>
 
       {/* Top Header / Navbar */}
       <header className="storefront-header" style={{ background: '#FFFFFF', borderBottom: '1px solid #E5E2D9', padding: '16px 5%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', position: 'sticky', top: 0, zIndex: 1000, boxShadow: '0 4px 20px rgba(57, 45, 35, 0.03)' }}>
@@ -551,6 +571,9 @@ export default function Storefront() {
                     <span>₹{cartTotal.toLocaleString('en-IN')}</span>
                   </div>
 
+                  <p style={{ fontSize: '0.8rem', color: '#5A4D41', margin: '4px 0 2px', lineHeight: 1.4 }}>
+                    Policy: All orders are final. Cancellations, returns, and refunds are not permitted once placed.
+                  </p>
                   <button
                     type="submit"
                     disabled={submittingCheckout || cart.length === 0}

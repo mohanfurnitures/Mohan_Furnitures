@@ -123,13 +123,11 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
   const didSwipeRef = useRef(false);
 
   // Interactive & Variant States
-  const [isDoorsOpen, setIsDoorsOpen] = useState(false);
   const [isChairPulledOut, setIsChairPulledOut] = useState(false);
   const [selectedFinish, setSelectedFinish] = useState('Natural');
   const [selectedVariant, setSelectedVariant] = useState(variants[0] || null);
 
   useEffect(() => {
-    setIsDoorsOpen(false);
     setIsChairPulledOut(false);
     setSelectedFinish('Natural');
     setSelectedVariant(Array.isArray(product?.variants) && product.variants.length > 0 ? product.variants[0] : null);
@@ -295,14 +293,6 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
 
   const currentSlide = Math.min(activeSlide, galleryImages.length - 1);
   const baseImage = galleryImages[currentSlide];
-  const resolvedOpenDoorImage =
-    resolveImageUrl(product?.open_door_image) ||
-    (galleryImages.length > 1 ? galleryImages[1] : baseImage);
-  const hasSeparateOpenDoorImage = resolvedOpenDoorImage !== baseImage;
-
-  const isPoojaMandir =
-    (product?.category || '').toLowerCase().includes('pooja') ||
-    productTitle.toLowerCase().includes('pooja');
   const isChairOrTable =
     productTitle.toLowerCase().includes('chair') ||
     productTitle.toLowerCase().includes('table');
@@ -403,76 +393,24 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
                       didSwipeRef.current = false;
                       return;
                     }
-                    if (isPoojaMandir && hasSeparateOpenDoorImage) {
-                      setIsDoorsOpen((prev) => !prev);
-                      return;
-                    }
                     const nextZoom = !isZoomed;
                     setIsZoomed(nextZoom);
                     setZoomLevel(nextZoom ? 200 : 100);
                   }}
                 >
-                  {isPoojaMandir && hasSeparateOpenDoorImage ? (
-                    <div
-                      className={`temple-door-container ${isDoorsOpen ? 'doors-open' : ''}`}
-                      role="img"
-                      aria-label={productTitle}
-                      style={{
-                        '--zoom-factor': isZoomed ? zoomLevel / 100 : 1,
-                      }}
-                    >
-                      <img
-                        src={baseImage || FALLBACK_IMAGE}
-                        alt=""
-                        aria-hidden="true"
-                        draggable={false}
-                        className="product-interactive-img"
-                        style={{
-                          '--zoom-factor': 1,
-                          transformOrigin: `${zoomPos.x}% ${zoomPos.y}%`,
-                        }}
-                      />
-                      <div
-                        className="inner-sanctum-bg"
-                        aria-hidden="true"
-                        style={{
-                          backgroundImage: toCssImageUrl(resolvedOpenDoorImage),
-                        }}
-                      />
-                      <div
-                        className="temple-door-panel temple-door-left"
-                        aria-hidden="true"
-                        style={{
-                          backgroundImage: toCssImageUrl(baseImage || FALLBACK_IMAGE),
-                        }}
-                      />
-                      <div
-                        className="temple-door-panel temple-door-right"
-                        aria-hidden="true"
-                        style={{
-                          backgroundImage: toCssImageUrl(baseImage || FALLBACK_IMAGE),
-                        }}
-                      />
-                    </div>
-                  ) : (
-                    <img
-                      src={
-                        isPoojaMandir && isDoorsOpen
-                          ? resolvedOpenDoorImage || FALLBACK_IMAGE
-                          : baseImage || FALLBACK_IMAGE
-                      }
-                      alt={productTitle}
-                      draggable={false}
-                      loading="eager"
-                      onError={handleImageError}
-                      className="product-interactive-img"
-                      style={{
-                        '--zoom-factor': isZoomed ? zoomLevel / 100 : 1,
-                        '--rotation-angle': `${rotationAngle}deg`,
-                        transformOrigin: `${zoomPos.x}% ${zoomPos.y}%`,
-                      }}
-                    />
-                  )}
+                  <img
+                    src={baseImage || FALLBACK_IMAGE}
+                    alt={productTitle}
+                    draggable={false}
+                    loading="eager"
+                    onError={handleImageError}
+                    className="product-interactive-img"
+                    style={{
+                      '--zoom-factor': isZoomed ? zoomLevel / 100 : 1,
+                      '--rotation-angle': `${rotationAngle}deg`,
+                      transformOrigin: `${zoomPos.x}% ${zoomPos.y}%`,
+                    }}
+                  />
                 </div>
 
                 {galleryImages.length > 1 && !is360Mode && (
@@ -580,18 +518,9 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
               </div>
             </div>
 
-            {(isPoojaMandir || isChairOrTable) && (
+            {isChairOrTable && (
               <div className="interactive-controls">
                 <h3>Interactive Showcase</h3>
-                {isPoojaMandir && (
-                  <button
-                    type="button"
-                    className={`action-toggle-btn ${isDoorsOpen ? 'active' : ''}`}
-                    onClick={() => setIsDoorsOpen((prev) => !prev)}
-                  >
-                    {isDoorsOpen ? '🚪 Close Pooja Doors' : '🚪 Open Pooja Doors'}
-                  </button>
-                )}
                 {isChairOrTable && (
                   <button
                     type="button"

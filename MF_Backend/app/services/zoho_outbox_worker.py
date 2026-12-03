@@ -1,3 +1,5 @@
+import re
+import hashlib
 import datetime
 import json
 import logging
@@ -109,6 +111,16 @@ async def _ensure_zoho_contact(db: Session, customer: Optional[models.Customer])
     return contact_id
 
 
+def _format_zoho_invoice_number(raw_value: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9/-]", "", raw_value or "")
+    if not cleaned:
+        cleaned = "INV"
+    if len(cleaned) <= 16:
+        return cleaned
+    suffix = hashlib.sha1(raw_value.encode("utf-8")).hexdigest()[:5].upper()
+    return f"{cleaned[:10]}-{suffix}"
+
+
 async def _find_existing_invoice_by_ref(order_reference: str) -> Optional[str]:
     res = await zoho_client.request(
         "GET",
@@ -218,8 +230,14 @@ async def _ensure_zoho_invoice(
     if payment and payment.razorpay_payment_id:
         notes_parts.append(f"Razorpay Payment ID: {payment.razorpay_payment_id}")
 
+    local_invoice = getattr(order, "invoice", None)
+    raw_invoice_number = (
+        getattr(local_invoice, "invoice_number", None) or order.order_reference
+    )
+    invoice_number = _format_zoho_invoice_number(str(raw_invoice_number or ""))
     invoice_payload = {
         "customer_id": contact_id,
+        "invoice_number": invoice_number,
         "reference_number": order.order_reference,
         "line_items": _build_invoice_line_items(db, order),
         "notes": " | ".join(notes_parts),
@@ -355,11 +373,19 @@ async def process_single_outbox_event(db: Session, event: models.ZohoOutboxEvent
                 order.zoho_synced_at = now
 
             elif event.event_type == "order.cancelled":
-                if order.zoho_invoice_id:
-                    await zoho_client.request(
-                        "POST",
-                        f"/invoices/{order.zoho_invoice_id}/status/void",
-                    )
+                invoice_id = order.zoho_invoice_id or await _find_existing_invoice_by_ref(
+                    order.order_reference
+                )
+                if invoice_id:
+                    order.zoho_invoice_id = invoice_id
+                    try:
+                        await zoho_client.request(
+                            "POST",
+                            f"/invoices/{invoice_id}/status/void",
+                        )
+                    except Exception as void_exc:
+                        if "already void" not in str(void_exc).lower():
+                            raise
                 order.zoho_sync_status = "synced"
                 order.zoho_sync_error = None
                 order.zoho_synced_at = now
@@ -372,23 +398,39 @@ async def process_single_outbox_event(db: Session, event: models.ZohoOutboxEvent
                         order.payment.amount if order.payment else order.total_amount
                     )
 
-                if order.payment and order.payment.zoho_payment_id:
-                    await zoho_client.request(
-                        "POST",
-                        f"/customerpayments/{order.payment.zoho_payment_id}/refunds",
-                        json_data={
-                            "amount": float(refund_amount),
-                            "date": now.strftime("%Y-%m-%d"),
-                            "reason": f"Refund for {order.order_reference}",
-                        },
+                if (
+                    order.payment
+                    and order.payment.zoho_payment_id
+                    and order.payment.status != "Refunded"
+                ):
+                    try:
+                        await zoho_client.request(
+                            "POST",
+                            f"/customerpayments/{order.payment.zoho_payment_id}/refunds",
+                            json_data={
+                                "amount": float(refund_amount),
+                                "date": now.strftime("%Y-%m-%d"),
+                                "reason": f"Refund for {order.order_reference}",
+                            },
+                        )
+                    except Exception as ref_exc:
+                        if "already refunded" not in str(ref_exc).lower():
+                            raise
+                    order.payment.status = "Refunded"
+                elif not (order.payment and order.payment.zoho_payment_id):
+                    invoice_id = order.zoho_invoice_id or await _find_existing_invoice_by_ref(
+                        order.order_reference
                     )
-                    if order.payment.status != "Refunded":
-                        order.payment.status = "Refunded"
-                elif order.zoho_invoice_id:
-                    await zoho_client.request(
-                        "POST",
-                        f"/invoices/{order.zoho_invoice_id}/status/void",
-                    )
+                    if invoice_id:
+                        order.zoho_invoice_id = invoice_id
+                        try:
+                            await zoho_client.request(
+                                "POST",
+                                f"/invoices/{invoice_id}/status/void",
+                            )
+                        except Exception as void_exc:
+                            if "already void" not in str(void_exc).lower():
+                                raise
 
                 order.zoho_sync_status = "synced"
                 order.zoho_sync_error = None
@@ -397,6 +439,14 @@ async def process_single_outbox_event(db: Session, event: models.ZohoOutboxEvent
         elif event.event_type == "stock.adjusted":
             data = json.loads(event.payload_json or "{}")
             zoho_item_id = data.get("zoho_item_id")
+            if not zoho_item_id and data.get("product_id"):
+                product = (
+                    db.query(models.Product)
+                    .filter(models.Product.id == data["product_id"])
+                    .first()
+                )
+                if product and product.zoho_item_id:
+                    zoho_item_id = product.zoho_item_id
             if zoho_item_id:
                 reference_number = (
                     f"MF-ADJ-{data.get('transaction_id') or event.entity_id}"

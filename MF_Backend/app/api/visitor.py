@@ -6,7 +6,7 @@ import datetime
 
 from app.db.database import get_db
 from app.db import models
-from app.auth import require_admin_auth
+from app.auth import require_permission
 
 router = APIRouter(prefix="/api/visitor", tags=["Visitor Intelligence"])
 
@@ -77,7 +77,7 @@ def track_visitor_event(payload: TrackEventSchema, db: Session = Depends(get_db)
     return {"status": "success", "event_id": event.id}
 
 @router.get("/analytics")
-def get_visitor_analytics(db: Session = Depends(get_db), admin: str = Depends(require_admin_auth)):
+def get_visitor_analytics(db: Session = Depends(get_db), _: models.AdminUser = Depends(require_permission("analytics:read"))):
     total_sessions = db.query(models.VisitorSession).count()
     active_visitors = db.query(models.VisitorSession).filter(
         models.VisitorSession.started_at >= datetime.datetime.utcnow() - datetime.timedelta(minutes=30)
