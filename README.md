@@ -1,4 +1,4 @@
-Here is a comprehensive `README.md` tailored to the **Mohan Furnitures** (including **Conch & Chakra**) full-stack platform based on the architecture, integrations, security controls, and workflows built across `MF_Backend` and `MF_Frontend`.
+Here is a comprehensive `README.md` tailored to the **Mohan Furnitures**  full-stack platform based on the architecture, integrations, security controls, and workflows built across `MF_Backend` and `MF_Frontend`.
 
 ```markdown
 # Mohan Furnitures — E-Commerce & Operations Platform
