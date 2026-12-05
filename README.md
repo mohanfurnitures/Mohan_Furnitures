@@ -1,9 +1,9 @@
 Here is a comprehensive `README.md` tailored to the **Mohan Furnitures** (including **Conch & Chakra**) full-stack platform based on the architecture, integrations, security controls, and workflows built across `MF_Backend` and `MF_Frontend`.
 
 ```markdown
-# Mohan Furnitures & Conch & Chakra — E-Commerce & Operations Platform
+# Mohan Furnitures — E-Commerce & Operations Platform
 
-Full-stack e-commerce storefront and administrative operations platform for **Mohan Furnitures** (including its **Conch & Chakra** brand and physical showroom operations in Virugambakkam). Built with **FastAPI**, **SQLAlchemy**, **Alembic**, and **PostgreSQL** on the backend (`MF_Backend`), and **React 19** + **Vite 8** on the frontend (`MF_Frontend`), integrated with **Zoho Books** inventory synchronization and **Razorpay** payments.
+Full-stack e-commerce storefront and administrative operations platform for **Mohan Furnitures**. Built with **FastAPI**, **SQLAlchemy**, **Alembic**, and **PostgreSQL** on the backend (`MF_Backend`), and **React 19** + **Vite 8** on the frontend (`MF_Frontend`), integrated with **Zoho Books** inventory synchronization and **Razorpay** payments.
 
 ---
 
