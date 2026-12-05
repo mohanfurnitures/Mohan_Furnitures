@@ -80,7 +80,6 @@ Configure `MF_Backend/.env` before starting the API server or running sync scrip
 ### 1. Backend (`MF_Backend`)
 
 ```bash
-cd "/Users/saisaharsh/Desktop/Mohan Furnitures/MF_Backend"
 source venv/bin/activate
 set -a && source .env && set +a
 
@@ -95,7 +94,6 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ### 2. Frontend (`MF_Frontend`)
 
 ```bash
-cd "/Users/saisaharsh/Desktop/Mohan Furnitures/MF_Frontend"
 npm install
 npm run dev
 
@@ -110,7 +108,6 @@ By default, Vite serves the frontend on `http://localhost:5173/`.
 Run `sync_inventory_to_db` with environment variables loaded to synchronize Zoho Books items, update stock and pricing, download item images, and set `hidden = True` on inactive items:
 
 ```bash
-cd "/Users/saisaharsh/Desktop/Mohan Furnitures/MF_Backend"
 source venv/bin/activate
 set -a && source .env && set +a
 
