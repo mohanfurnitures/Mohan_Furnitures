@@ -1,4 +1,3 @@
-
 """P0 security tables, order idempotency, and numeric money fields.
 
 Revision ID: 20261126_01
@@ -56,6 +55,39 @@ def _ensure_column(table, column):
         op.add_column(table, column)
 
 
+def _ensure_money_precision(table: str, column: str) -> None:
+    """Set a money column to NUMERIC(12, 2), if the table/column exists."""
+    inspector = _inspector()
+
+    if not inspector.has_table(table):
+        return
+
+    columns = {
+        item["name"]: item
+        for item in inspector.get_columns(table)
+    }
+
+    if column not in columns:
+        return
+
+    existing_type = columns[column]["type"]
+
+    if (
+        isinstance(existing_type, sa.Numeric)
+        and existing_type.precision == 12
+        and existing_type.scale == 2
+    ):
+        return
+
+    op.alter_column(
+        table,
+        column,
+        existing_type=existing_type,
+        type_=sa.Numeric(12, 2),
+        postgresql_using=f'"{column}"::numeric(12, 2)',
+    )
+
+
 def upgrade() -> None:
     bind = op.get_bind()
     dialect = bind.dialect.name
@@ -106,6 +138,7 @@ def upgrade() -> None:
     _ensure_index("refresh_tokens", "ix_refresh_tokens_id", ["id"])
     _ensure_index("refresh_tokens", "ix_refresh_tokens_family_id", ["family_id"])
     _ensure_index("refresh_tokens", "ix_refresh_tokens_token_hash", ["token_hash"], unique=True)
+
     # Add order idempotency only when missing.
     _ensure_column(
         "orders",
@@ -121,38 +154,14 @@ def upgrade() -> None:
 
     # PostgreSQL-only money precision updates.
     if dialect == "postgresql":
-        op.execute(
-            "ALTER TABLE products ALTER COLUMN price "
-            "TYPE NUMERIC(12, 2) USING price::numeric(12, 2)"
-        )
-        op.execute(
-            "ALTER TABLE product_variants ALTER COLUMN price "
-            "TYPE NUMERIC(12, 2) USING price::numeric(12, 2)"
-        )
-        op.execute(
-            "ALTER TABLE customers ALTER COLUMN total_purchase_value "
-            "TYPE NUMERIC(12, 2) USING total_purchase_value::numeric(12, 2)"
-        )
-        op.execute(
-            "ALTER TABLE orders ALTER COLUMN total_amount "
-            "TYPE NUMERIC(12, 2) USING total_amount::numeric(12, 2)"
-        )
-        op.execute(
-            "ALTER TABLE order_items ALTER COLUMN unit_price "
-            "TYPE NUMERIC(12, 2) USING unit_price::numeric(12, 2)"
-        )
-        op.execute(
-            "ALTER TABLE payments ALTER COLUMN amount "
-            "TYPE NUMERIC(12, 2) USING amount::numeric(12, 2)"
-        )
-        op.execute(
-            "ALTER TABLE purchase_orders ALTER COLUMN total_cost "
-            "TYPE NUMERIC(12, 2) USING total_cost::numeric(12, 2)"
-        )
-        op.execute(
-            "ALTER TABLE purchase_order_items ALTER COLUMN unit_cost "
-            "TYPE NUMERIC(12, 2) USING unit_cost::numeric(12, 2)"
-        )
+        _ensure_money_precision("products", "price")
+        _ensure_money_precision("product_variants", "price")
+        _ensure_money_precision("customers", "total_purchase_value")
+        _ensure_money_precision("orders", "total_amount")
+        _ensure_money_precision("order_items", "unit_price")
+        _ensure_money_precision("payments", "amount")
+        _ensure_money_precision("purchase_orders", "total_cost")
+        _ensure_money_precision("purchase_order_items", "unit_cost")
 
 
 def downgrade() -> None:

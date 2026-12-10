@@ -12,20 +12,30 @@ depends_on = None
 
 
 def upgrade():
-    op.add_column(
-        "orders",
-        sa.Column("subtotal_amount", sa.Numeric(12, 2), nullable=True),
-    )
-    op.add_column(
-        "orders",
-        sa.Column("gst_rate", sa.Numeric(5, 2), nullable=True),
-    )
-    op.add_column(
-        "orders",
-        sa.Column("gst_amount", sa.Numeric(12, 2), nullable=True),
-    )
+    inspector = sa.inspect(op.get_bind())
+    existing_columns = {
+        column["name"]
+        for column in inspector.get_columns("orders")
+    }
 
-    # Preserve historical orders without retroactively charging GST.
+    if "subtotal_amount" not in existing_columns:
+        op.add_column(
+            "orders",
+            sa.Column("subtotal_amount", sa.Numeric(12, 2), nullable=True),
+        )
+
+    if "gst_rate" not in existing_columns:
+        op.add_column(
+            "orders",
+            sa.Column("gst_rate", sa.Numeric(5, 2), nullable=True),
+        )
+
+    if "gst_amount" not in existing_columns:
+        op.add_column(
+            "orders",
+            sa.Column("gst_amount", sa.Numeric(12, 2), nullable=True),
+        )
+
     op.execute(
         "UPDATE orders SET subtotal_amount = total_amount "
         "WHERE subtotal_amount IS NULL"
@@ -36,9 +46,3 @@ def upgrade():
     op.execute(
         "UPDATE orders SET gst_amount = 0 WHERE gst_amount IS NULL"
     )
-
-
-def downgrade():
-    op.drop_column("orders", "gst_amount")
-    op.drop_column("orders", "gst_rate")
-    op.drop_column("orders", "subtotal_amount")
