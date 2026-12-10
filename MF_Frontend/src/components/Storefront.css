@@ -1,11 +1,13 @@
+
 /* Hero Banner & Logo Styling */
-.store-hero, .hero-banner {
+.store-hero,
+.hero-banner {
   display: flex;
   justify-content: space-between;
   align-items: center;
   padding: 24px 40px;
-  background: #ffffff;
-  border-bottom: 1px solid #e8dfd1;
+  background: white;
+  border-bottom: 1px solid antiquewhite;
   gap: 20px;
 }
 
@@ -29,7 +31,7 @@ header img.brand-logo,
 
 .brand-meta .established {
   font-size: 11px;
-  color: #8b4513;
+  color: saddlebrown;
   font-weight: bold;
   letter-spacing: 1px;
   text-transform: uppercase;
@@ -69,8 +71,8 @@ header img.brand-logo,
   position: absolute;
   top: 12px;
   right: 12px;
-  background: rgba(44, 34, 23, 0.85);
-  color: #d4af37;
+  background: saddlebrown;
+  color: goldenrod;
   padding: 4px 10px;
   border-radius: 6px;
   font-size: 12px;
@@ -82,10 +84,10 @@ header img.brand-logo,
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background: #f4eee2;
+  background: antiquewhite;
   padding: 8px 12px;
   border-radius: 8px;
-  border: 1px solid #e0d6c3;
+  border: 1px solid tan;
 }
 
 .control-group {
@@ -96,7 +98,7 @@ header img.brand-logo,
 
 .toolbar-btn {
   background: #2c2217;
-  color: #d4af37;
+  color: goldenrod;
   border: none;
   padding: 4px 10px;
   border-radius: 4px;
@@ -106,18 +108,18 @@ header img.brand-logo,
 }
 
 .toolbar-btn:hover {
-  background: #8b4513;
-  color: #fff;
+  background: saddlebrown;
+  color: white;
 }
 
 .rotation-slider {
   width: 110px;
-  accent-color: #8b4513;
+  accent-color: saddlebrown;
   cursor: pointer;
 }
 
 .zoom-group {
-  background: #e8dfd1;
+  background: antiquewhite;
   padding: 2px 6px;
   border-radius: 6px;
 }
@@ -138,7 +140,7 @@ header img.brand-logo,
   display: block;
   font-size: 12px;
   font-weight: bold;
-  color: #555;
+  color: dimgray;
   margin-bottom: 6px;
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -150,8 +152,8 @@ header img.brand-logo,
 }
 
 .finish-pill {
-  background: #f4eee2;
-  border: 1px solid #d4af37;
+  background: antiquewhite;
+  border: 1px solid goldenrod;
   padding: 6px 14px;
   border-radius: 20px;
   font-size: 13px;
@@ -162,14 +164,14 @@ header img.brand-logo,
 
 .finish-pill.active {
   background: #2c2217;
-  color: #d4af37;
+  color: goldenrod;
   border-color: #2c2217;
 }
 
 .add-to-cart-btn {
   width: 100%;
   background: #3b2f2f;
-  color: #fdfbf7;
+  color: floralwhite;
   border: none;
   padding: 12px;
   border-radius: 8px;
@@ -181,52 +183,99 @@ header img.brand-logo,
 }
 
 .add-to-cart-btn:hover {
-  background: #8b4513;
+  background: saddlebrown;
 }
 
-
+/* Checkout input styling: typed text remains black */
 .checkout-modal input,
 .checkout-modal textarea,
 .checkout-modal select,
 [class*="checkout"] input,
 [class*="checkout"] textarea {
-  color: #181816;
-  -webkit-text-fill-color: #181816;
-  background-color: #ffffff;
+  color: black !important;
+  -webkit-text-fill-color: black !important;
+  background-color: white;
   font-family: inherit;
   font-size: 15px;
   font-weight: 500;
   opacity: 1;
 }
 
+/* Focused input styling */
 .checkout-modal input:focus,
 .checkout-modal textarea:focus,
-.checkout-modal select:focus {
-  color: #181816;
-  background-color: #ffffff;
+.checkout-modal select:focus,
+[class*="checkout"] input:focus,
+[class*="checkout"] textarea:focus {
+  color: black !important;
+  -webkit-text-fill-color: black !important;
+  background-color: white;
   outline: none;
-  border-color: #3f4e37;
+  border-color: darkolivegreen;
 }
 
+/* Light grey placeholder text in checkout fields */
 .checkout-modal input::placeholder,
-.checkout-modal textarea::placeholder {
-  color: #8c8c84;
-  -webkit-text-fill-color: #8c8c84;
+.checkout-modal textarea::placeholder,
+[class*="checkout"] input::placeholder,
+[class*="checkout"] textarea::placeholder {
+  color: darkgray !important;
+  -webkit-text-fill-color: darkgray !important;
   opacity: 1;
 }
 
-/* Prevent Safari/Chrome autofill from making text pale or tinted */
+/* Dropdown options */
+.checkout-modal select option {
+  color: black;
+  background-color: white;
+}
+
+/* Prevent Chrome autofill from making text pale or tinted */
 .checkout-modal input:-webkit-autofill,
 .checkout-modal input:-webkit-autofill:hover,
 .checkout-modal input:-webkit-autofill:focus,
 .checkout-modal textarea:-webkit-autofill {
-  -webkit-text-fill-color: #181816;
-  -webkit-box-shadow: 0 0 0px 1000px #ffffff inset;
+  -webkit-text-fill-color: black !important;
+  -webkit-box-shadow: 0 0 0 1000px white inset;
   transition: background-color 5000s ease-in-out 0s;
 }
 
+/* Storefront search: black typed text, light grey placeholder */
+.storefront-search input {
+  color: black !important;
+  -webkit-text-fill-color: black !important;
+}
+
 .storefront-search input::placeholder {
-  color: #000000;
-  -webkit-text-fill-color: #000000;
+  color: darkgray !important;
+  -webkit-text-fill-color: darkgray !important;
   opacity: 1;
+}
+
+
+/* FINAL CHECKOUT INPUT COLOUR OVERRIDE */
+input,
+textarea,
+select {
+  color: black !important;
+  -webkit-text-fill-color: black !important;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: silver !important;
+  -webkit-text-fill-color: silver !important;
+  opacity: 1 !important;
+}
+
+input:focus,
+textarea:focus,
+select:focus {
+  color: black !important;
+  -webkit-text-fill-color: black !important;
+}
+
+.storefront-search input::placeholder {
+  color: silver !important;
+  -webkit-text-fill-color: silver !important;
 }

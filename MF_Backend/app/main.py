@@ -1,3 +1,4 @@
+
 import asyncio
 from contextlib import asynccontextmanager
 import logging
@@ -42,7 +43,7 @@ UPLOAD_DIR = os.path.join(STATIC_DIR, "uploads")
 os.makedirs(STATIC_DIR, exist_ok=True)
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
-MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_BYTES", str(10 * 1024 * 1024)))  # 10 MB default
+MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_BYTES", str(10 * 1024 * 1024)))
 ZOHO_OUTBOX_POLL_SECONDS = float(os.getenv("ZOHO_OUTBOX_POLL_SECONDS", "10.0"))
 
 
@@ -53,26 +54,33 @@ def detect_image_extension(data: bytes) -> Optional[str]:
         return ".png"
     if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return ".webp"
-    if len(data) >= 12 and data[4:8] == b"ftyp" and data[8:12] in {b"avif", b"avis", b"mif1", b"msf1"}:
+    if len(data) >= 12 and data[4:8] == b"ftyp" and data[8:12] in {
+        b"avif", b"avis", b"mif1", b"msf1"
+    }:
         return ".avif"
     return None
 
 
 async def read_validated_upload(upload: UploadFile) -> tuple[bytes, str]:
     content = await upload.read(MAX_UPLOAD_BYTES + 1)
+
     if not content:
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+
     if len(content) > MAX_UPLOAD_BYTES:
         raise HTTPException(
             status_code=413,
             detail=f"Uploaded file exceeds maximum allowed size of {MAX_UPLOAD_BYTES} bytes.",
         )
+
     ext = detect_image_extension(content)
+
     if not ext:
         raise HTTPException(
             status_code=400,
             detail="Invalid or unsupported image file signature.",
         )
+
     return content, ext
 
 
@@ -87,8 +95,10 @@ def remove_uploaded_files(file_paths: List[str]):
 
 async def _zoho_outbox_loop(stop_event: asyncio.Event):
     """Background worker that drains pending Zoho outbox events safely."""
+
     while not stop_event.is_set():
         db = SessionLocal()
+
         try:
             await drain_zoho_outbox(db, batch_size=25)
         except Exception:
@@ -97,7 +107,10 @@ async def _zoho_outbox_loop(stop_event: asyncio.Event):
             db.close()
 
         try:
-            await asyncio.wait_for(stop_event.wait(), timeout=ZOHO_OUTBOX_POLL_SECONDS)
+            await asyncio.wait_for(
+                stop_event.wait(),
+                timeout=ZOHO_OUTBOX_POLL_SECONDS,
+            )
         except asyncio.TimeoutError:
             continue
 
@@ -105,22 +118,42 @@ async def _zoho_outbox_loop(stop_event: asyncio.Event):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     env_name = os.getenv("ENV", "development").lower()
+
     if env_name == "test" and engine.dialect.name == "sqlite":
         models.Base.metadata.create_all(bind=engine)
+
     stop_event = asyncio.Event()
-    worker_task = asyncio.create_task(_zoho_outbox_loop(stop_event))
+    worker_task = None
+
+    # Zoho synchronization is disabled by default.
+    # Enable explicitly using ZOHO_OUTBOX_ENABLED=true.
+    zoho_worker_enabled = (
+        os.getenv("ZOHO_OUTBOX_ENABLED", "false").lower()
+        in {"true", "1", "yes", "on"}
+    )
+
+    if zoho_worker_enabled:
+        logger.info("Zoho outbox background worker enabled.")
+        worker_task = asyncio.create_task(_zoho_outbox_loop(stop_event))
+    else:
+        logger.info("Zoho outbox background worker disabled.")
+
     try:
         yield
     finally:
-        stop_event.set()
-        await worker_task
+        if worker_task:
+            stop_event.set()
+            await worker_task
 
 
 app = FastAPI(title="Mohan Furnitures API", lifespan=lifespan)
 
 allowed_origins = [
     origin.strip()
-    for origin in os.getenv("CORS_ALLOW_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")
+    for origin in os.getenv(
+        "CORS_ALLOW_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173",
+    ).split(",")
     if origin.strip()
 ]
 
@@ -160,18 +193,25 @@ async def login_for_access_token(
     form_data: OAuth2PasswordRequestForm = Depends(),
     db: Session = Depends(get_db),
 ):
-    admin_user = authenticate_admin_user(db, form_data.username, form_data.password)
+    admin_user = authenticate_admin_user(
+        db,
+        form_data.username,
+        form_data.password,
+    )
+
     if not admin_user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect admin username or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
     access_token = create_access_token(
         subject=admin_user.username,
         roles=admin_user.roles or [],
         permissions=admin_user.permissions or [],
     )
+
     return {"access_token": access_token, "token_type": "bearer"}
 
 
@@ -181,10 +221,13 @@ async def upload_image(
     admin: str = Depends(require_admin_auth),
 ):
     content, ext = await read_validated_upload(file)
+
     unique_name = f"{uuid.uuid4().hex}{ext}"
     file_path = os.path.join(UPLOAD_DIR, unique_name)
+
     with open(file_path, "wb") as buffer:
         buffer.write(content)
+
     return {"image_url": f"/static/uploads/{unique_name}"}
 
 
@@ -199,8 +242,10 @@ def admin_list_products(
         .options(selectinload(models.Product.variants))
         .order_by(models.Product.id.desc())
     )
+
     if not include_hidden and hasattr(models.Product, "hidden"):
         query = query.filter(models.Product.hidden.is_(False))
+
     return query.all()
 
 
@@ -212,34 +257,52 @@ def admin_update_product(
     db: Session = Depends(get_db),
     admin_user: models.AdminUser = Depends(require_permission("products:write")),
 ):
-    product = db.query(models.Product).filter(models.Product.id == product_id).first()
+    product = db.query(models.Product).filter(
+        models.Product.id == product_id
+    ).first()
+
     if not product:
         raise HTTPException(status_code=404, detail="Product not found")
 
     updates = payload.model_dump(exclude_unset=True)
+
     for field, value in updates.items():
         if field == "hidden" and not hasattr(product, "hidden"):
             continue
         setattr(product, field, value)
 
-    if "view_images" in updates and updates["view_images"] and "image_url" not in updates:
+    if (
+        "view_images" in updates
+        and updates["view_images"]
+        and "image_url" not in updates
+    ):
         if not product.image_url or product.image_url not in updates["view_images"]:
             product.image_url = updates["view_images"][0]
 
     db.commit()
     db.refresh(product)
+
     return product
 
 
 @app.get("/api/products")
 def get_products(db: Session = Depends(get_db)):
+    # Public storefront: only Zoho-linked products with a valid positive
+    # Zoho-synced price. The sync process hides products that are inactive,
+    # non-inventory, or no longer inventory-tracked.
     query = (
         db.query(models.Product)
         .options(selectinload(models.Product.variants))
+        .filter(
+            models.Product.zoho_item_id.isnot(None),
+            models.Product.hidden.is_(False),
+            models.Product.price.isnot(None),
+            models.Product.price > 0,
+        )
     )
-    if hasattr(models.Product, "hidden"):
-        query = query.filter(models.Product.hidden.is_(False))
+
     products = query.all()
+
     return [
         {
             "id": product.id,
@@ -288,43 +351,66 @@ async def create_product(
     admin_user: models.AdminUser = Depends(require_permission("products:write")),
 ):
     product_title = name if name is not None else title
+
     if not product_title or not product_title.strip():
-        raise HTTPException(status_code=422, detail="Product name is required.")
+        raise HTTPException(
+            status_code=422,
+            detail="Product name is required.",
+        )
 
     product_code_value = sku if sku is not None else product_code
-    product_code_value = product_code_value.strip() if product_code_value else None
+    product_code_value = (
+        product_code_value.strip() if product_code_value else None
+    )
+
     image_files = [image for image in images if image.filename]
 
     validated_images: List[tuple[bytes, str]] = []
+
     for image in image_files:
         validated_images.append(await read_validated_upload(image))
 
     validated_open_door: Optional[tuple[bytes, str]] = None
+
     if open_door_image and open_door_image.filename:
         validated_open_door = await read_validated_upload(open_door_image)
 
     saved_file_paths = []
     saved_image_paths = []
     saved_open_door_image = None
+
     try:
         for content, ext in validated_images:
             unique_name = f"{uuid.uuid4().hex}{ext}"
             file_path = os.path.join(UPLOAD_DIR, unique_name)
+
             saved_file_paths.append(file_path)
+
             with open(file_path, "wb") as buffer:
                 buffer.write(content)
+
             saved_image_paths.append(f"/static/uploads/{unique_name}")
+
         if validated_open_door is not None:
             content, ext = validated_open_door
+
             unique_name = f"open_{uuid.uuid4().hex}{ext}"
             file_path = os.path.join(UPLOAD_DIR, unique_name)
+
             saved_file_paths.append(file_path)
+
             with open(file_path, "wb") as buffer:
                 buffer.write(content)
+
             saved_open_door_image = f"/static/uploads/{unique_name}"
+
     except OSError as error:
         remove_uploaded_files(saved_file_paths)
-        raise HTTPException(status_code=500, detail="Failed to save product images.") from error
+
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to save product images.",
+        ) from error
 
     new_prod = models.Product(
         product_code=product_code_value or None,
@@ -337,14 +423,18 @@ async def create_product(
         open_door_image=saved_open_door_image,
         in_stock=in_stock,
     )
+
     try:
         db.add(new_prod)
         db.commit()
+
     except SQLAlchemyError:
         db.rollback()
         remove_uploaded_files(saved_file_paths)
         raise
+
     db.refresh(new_prod)
+
     return new_prod
 
 
@@ -363,11 +453,15 @@ async def update_product(
     db: Session = Depends(get_db),
     admin_user: models.AdminUser = Depends(require_permission("products:write")),
 ):
-    db_product = db.query(models.Product).filter(models.Product.id == product_id).first()
+    db_product = db.query(models.Product).filter(
+        models.Product.id == product_id
+    ).first()
+
     if not db_product:
         raise HTTPException(status_code=404, detail="Product not found")
 
     product_title = name if name is not None else title
+
     if product_title:
         db_product.title = product_title.strip()
 
@@ -379,21 +473,27 @@ async def update_product(
         db_product.product_code = (sku or product_code).strip()
 
     image_files = [image for image in images if image.filename]
+
     validated_images: List[tuple[bytes, str]] = []
+
     for image in image_files:
         validated_images.append(await read_validated_upload(image))
 
     validated_open_door: Optional[tuple[bytes, str]] = None
+
     if open_door_image and open_door_image.filename:
         validated_open_door = await read_validated_upload(open_door_image)
 
     if validated_images:
         saved_image_paths = []
+
         for content, ext in validated_images:
             unique_name = f"{uuid.uuid4().hex}{ext}"
             file_path = os.path.join(UPLOAD_DIR, unique_name)
+
             with open(file_path, "wb") as buffer:
                 buffer.write(content)
+
             saved_image_paths.append(f"/static/uploads/{unique_name}")
 
         db_product.view_images = saved_image_paths
@@ -401,14 +501,18 @@ async def update_product(
 
     if validated_open_door is not None:
         content, ext = validated_open_door
+
         unique_name = f"open_{uuid.uuid4().hex}{ext}"
         file_path = os.path.join(UPLOAD_DIR, unique_name)
+
         with open(file_path, "wb") as buffer:
             buffer.write(content)
+
         db_product.open_door_image = f"/static/uploads/{unique_name}"
 
     db.commit()
     db.refresh(db_product)
+
     return db_product
 
 
@@ -418,9 +522,14 @@ def delete_product(
     db: Session = Depends(get_db),
     admin_user: models.AdminUser = Depends(require_permission("products:write")),
 ):
-    prod = db.query(models.Product).filter(models.Product.id == product_id).first()
+    prod = db.query(models.Product).filter(
+        models.Product.id == product_id
+    ).first()
+
     if not prod:
         raise HTTPException(status_code=404, detail="Product not found")
+
     db.delete(prod)
     db.commit()
+
     return {"message": "Product deleted successfully"}

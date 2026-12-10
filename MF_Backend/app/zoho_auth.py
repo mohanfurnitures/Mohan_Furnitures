@@ -7,6 +7,11 @@ from typing import Any, Dict, Optional
 
 import httpx
 
+from pathlib import Path
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parents[1]
+load_dotenv(BASE_DIR / ".env")
 
 class ZohoRateLimitError(RuntimeError):
     def __init__(self, message: str, retry_after: float = 15.0):

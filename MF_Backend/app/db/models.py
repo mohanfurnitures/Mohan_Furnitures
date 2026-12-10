@@ -109,6 +109,9 @@ class Order(Base):
     customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True)
     status = Column(String, default="Pending", index=True)
     total_amount = Column(MONEY, nullable=False)
+    subtotal_amount = Column(MONEY, nullable=False, default=0)
+    gst_rate = Column(Numeric(5, 2), nullable=False, default=0)
+    gst_amount = Column(MONEY, nullable=False, default=0)
     shipping_address = Column(Text, nullable=False)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 

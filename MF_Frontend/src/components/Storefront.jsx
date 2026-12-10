@@ -8,14 +8,26 @@ import './Storefront.css';
 const API_ORIGIN = (
   import.meta.env?.VITE_API_URL || 'http://127.0.0.1:8000'
 ).replace(/\/+$/, '');
-const FALLBACK_IMG = `${API_ORIGIN}/static/Sofa1.jpeg`;
+
+const GST_RATE = 18;
+const formatINR = (value) =>
+  `₹${Number(value || 0).toLocaleString('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+
+const PLACEHOLDER_IMG =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='450' viewBox='0 0 600 450'%3E%3Crect width='600' height='450' fill='%23F2F0EB'/%3E%3Ctext x='300' y='225' text-anchor='middle' dominant-baseline='middle' fill='%23918B80' font-family='Arial' font-size='22'%3EImage unavailable%3C/text%3E%3C/svg%3E";
 
 const resolveStoreImage = (imageUrl) => {
-  if (!imageUrl || typeof imageUrl !== 'string') return FALLBACK_IMG;
-  const trimmed = imageUrl.trim();
-  if (/^(?:https?:\/\/|blob:|data:|\/\/)/i.test(trimmed)) return trimmed;
-  if (trimmed.startsWith('/')) return `${API_ORIGIN}${trimmed}`;
-  return `${API_ORIGIN}/${trimmed}`;
+  if (typeof imageUrl !== 'string') return PLACEHOLDER_IMG;
+
+  const image = imageUrl.trim();
+  if (!/^\/static\/zoho_items\/[^/]+$/i.test(image)) {
+    return PLACEHOLDER_IMG;
+  }
+
+  return `${API_ORIGIN}${image}`;
 };
 
 const normalizeSearchText = (value) =>
@@ -169,13 +181,17 @@ export default function Storefront() {
     const img = e.currentTarget;
     if (img.dataset.fallbackApplied) return;
     img.dataset.fallbackApplied = 'true';
-    img.src = FALLBACK_IMG;
+    img.src = PLACEHOLDER_IMG;
   };
 
+  // Frontend totals are estimates for display only.
+  // The backend recalculates subtotal, GST and final payable amount.
   const cartTotal = cart.reduce(
     (sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 1),
     0
   );
+  const cartGst = Math.round((cartTotal * GST_RATE / 100 + Number.EPSILON) * 100) / 100;
+  const cartGrandTotal = Math.round((cartTotal + cartGst + Number.EPSILON) * 100) / 100;
   const cartCount = cart.reduce((sum, item) => sum + Number(item.quantity || 1), 0);
 
   const handleCheckoutSubmit = (e) => {
@@ -395,9 +411,14 @@ export default function Storefront() {
                     </div>
 
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '15px' }}>
-                      <span style={{ fontSize: '1.2rem', fontWeight: '700', color: '#392D23' }}>
-                        ₹{Number(p.price || 0).toLocaleString('en-IN')}
-                      </span>
+                      <div>
+                        <span style={{ fontSize: '1.2rem', fontWeight: '700', color: '#392D23' }}>
+                          {formatINR(p.price)}
+                        </span>
+                        <div style={{ fontSize: '0.7rem', color: '#77776F', marginTop: '3px' }}>
+                          Price excludes GST
+                        </div>
+                      </div>
                       <button
                         type="button"
                         disabled={isOutOfStock}
@@ -494,10 +515,21 @@ export default function Storefront() {
             {/* Cart Footer */}
             {cart.length > 0 && (
               <div style={{ padding: '20px 25px', borderTop: '1px solid #E5E2D9', background: '#F7F8F6' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '15px', fontSize: '1.1rem', fontWeight: '700', color: '#392D23' }}>
-                  <span>Total Amount:</span>
-                  <span>₹{cartTotal.toLocaleString('en-IN')}</span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', fontSize: '0.9rem', color: '#392D23' }}>
+                  <span>Subtotal (excluding GST):</span>
+                  <span>{formatINR(cartTotal)}</span>
                 </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px', fontSize: '0.9rem', color: '#392D23' }}>
+                  <span>GST ({GST_RATE}%):</span>
+                  <span>{formatINR(cartGst)}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', paddingTop: '12px', borderTop: '1px solid #E5E2D9', fontSize: '1.05rem', fontWeight: '700', color: '#392D23' }}>
+                  <span>Total payable:</span>
+                  <span>{formatINR(cartGrandTotal)}</span>
+                </div>
+                <p style={{ fontSize: '0.75rem', color: '#77776F', margin: '0 0 15px', lineHeight: 1.4 }}>
+                  Product prices exclude GST. 18% GST is added at checkout. Final amount is calculated by the server.
+                </p>
                 <button
                   type="button"
                   onClick={() => { setIsCartOpen(false); setIsCheckoutOpen(true); setCheckoutStep(1); }}
@@ -514,8 +546,8 @@ export default function Storefront() {
 
       {/* Checkout Modal */}
       {isCheckoutOpen && (
-        <div style={{ position: 'fixed', top: 0, left: 0, width: '100%', height: '100%', background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 4000, padding: '20px' }}>
-          <div style={{ background: '#FFFFFF', borderRadius: '16px', maxWidth: '500px', width: '100%', padding: '30px', boxShadow: '0 20px 40px rgba(0,0,0,0.2)', position: 'relative' }}>
+        <div style={{ position: 'fixed', top: 0, left: 0, width: '100%', height: '100%', background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', zIndex: 4000, padding: '20px', overflowY: 'auto', boxSizing: 'border-box' }}>
+          <div style={{ background: '#FFFFFF', borderRadius: '16px', maxWidth: '500px', width: '100%', maxHeight: 'calc(100vh - 40px)', overflowY: 'auto', padding: '30px', boxShadow: '0 20px 40px rgba(0,0,0,0.2)', position: 'relative', margin: 'auto', boxSizing: 'border-box' }}>
             <button
               type="button"
               onClick={() => setIsCheckoutOpen(false)}
@@ -566,29 +598,49 @@ export default function Storefront() {
                     />
                   </div>
 
-                  <div style={{ background: '#F0F0E9', padding: '15px', borderRadius: '8px', margin: '10px 0', display: 'flex', justifyContent: 'space-between', fontWeight: '700' }}>
-                    <span>Total Payable:</span>
-                    <span>₹{cartTotal.toLocaleString('en-IN')}</span>
+                  <div style={{ background: '#F0F0E9', padding: '15px', borderRadius: '8px', margin: '10px 0' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', fontSize: '0.9rem' }}>
+                      <span>Subtotal (excluding GST):</span>
+                      <span>{formatINR(cartTotal)}</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px', fontSize: '0.9rem' }}>
+                      <span>GST ({GST_RATE}%):</span>
+                      <span>{formatINR(cartGst)}</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid #D8D8CE', paddingTop: '10px', fontWeight: '700' }}>
+                      <span>Total payable:</span>
+                      <span>{formatINR(cartGrandTotal)}</span>
+                    </div>
+                    <p style={{ fontSize: '0.75rem', color: '#77776F', margin: '8px 0 0', lineHeight: 1.4 }}>
+                      Final amount is calculated by the server. 18% GST is applicable at checkout.
+                    </p>
                   </div>
 
                   <p style={{ fontSize: '0.8rem', color: '#5A4D41', margin: '4px 0 2px', lineHeight: 1.4 }}>
                     Policy: All orders are final. Cancellations, returns, and refunds are not permitted once placed.
                   </p>
+                  <p style={{ fontSize: '0.75rem', color: '#77776F', margin: '0 0 10px', textAlign: 'center', lineHeight: 1.4 }}>
+                    You will be redirected to Razorpay to complete your payment securely.
+                  </p>
                   <button
                     type="submit"
                     disabled={submittingCheckout || cart.length === 0}
                     style={{
+                      width: '100%',
                       background: submittingCheckout ? '#77776F' : '#414B32',
                       color: '#FFFFFF',
                       border: 'none',
-                      padding: '14px',
+                      padding: '15px 18px',
                       borderRadius: '8px',
-                      fontWeight: '600',
+                      fontFamily: 'inherit',
+                      fontWeight: '700',
                       fontSize: '1rem',
+                      letterSpacing: '0.2px',
                       cursor: submittingCheckout ? 'not-allowed' : 'pointer',
+                      boxShadow: '0 4px 12px rgba(65, 75, 50, 0.18)',
                     }}
                   >
-                    {submittingCheckout ? 'Initializing Razorpay...' : 'Confirm & Place Order'}
+                    {submittingCheckout ? 'Opening secure payment...' : `Proceed to Pay ${formatINR(cartGrandTotal)}`}
                   </button>
                 </div>
               </form>

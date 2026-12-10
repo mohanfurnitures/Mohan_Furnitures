@@ -4,7 +4,8 @@ import './ProductViewer.css';
 const STATIC_ORIGIN = (
   import.meta.env?.VITE_API_URL || 'http://127.0.0.1:8000'
 ).replace(/\/+$/, '');
-const FALLBACK_IMAGE = `${STATIC_ORIGIN}/static/Sofa1.jpeg`;
+const PLACEHOLDER_IMAGE =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='450' viewBox='0 0 600 450'%3E%3Crect width='600' height='450' fill='%23F2F0EB'/%3E%3Ctext x='300' y='225' text-anchor='middle' dominant-baseline='middle' fill='%23918B80' font-family='Arial' font-size='22'%3EImage unavailable%3C/text%3E%3C/svg%3E";
 
 const createProductViewState = (product) => ({
   product,
@@ -15,64 +16,22 @@ const createProductViewState = (product) => ({
   is360Mode: false,
 });
 
-const PRODUCT_IMAGE_FIELDS = [
-  'view_images',
-  'images',
-  'image_url',
-  'image',
-  'imageUrl',
-  'photo',
-  'thumbnail',
-];
-
-const NESTED_IMAGE_FIELDS = [
-  'url',
-  'src',
-  'path',
-  'filename',
-  'file',
-  'image_path',
-  'imagePath',
-  'image_url',
-  'imageUrl',
-  'image',
-];
-
-const collectImageValues = (value) => {
-  if (typeof value === 'string') return [value];
-  if (Array.isArray(value)) return value.flatMap(collectImageValues);
-  if (value && typeof value === 'object') {
-    return NESTED_IMAGE_FIELDS.flatMap((field) => collectImageValues(value[field]));
-  }
-  return [];
-};
-
-const resolveImageUrl = (value) => {
-  if (typeof value !== 'string') return null;
-  const image = value.trim().replace(/\\/g, '/');
-  if (!image) return null;
-
-  if (/^(?:https?:\/\/|blob:|data:|\/\/)/i.test(image)) return image;
-  if (image.startsWith('/static/')) return `${STATIC_ORIGIN}${image}`;
-  if (image.startsWith('/')) return image;
-
-  const path = image.replace(/^\/+/, '');
-  if (/^static\//i.test(path)) return `${STATIC_ORIGIN}/${path}`;
-  return `${STATIC_ORIGIN}/static/${path}`;
-};
-
-const toCssImageUrl = (url) => `url(${JSON.stringify(url)})`;
-
 const getProductImages = (product) => {
-  const images = PRODUCT_IMAGE_FIELDS
-    .flatMap((field) => collectImageValues(product?.[field]))
-    .map(resolveImageUrl)
-    .filter(Boolean);
-  const uniqueImages = [...new Set(images)];
+  const candidates = [
+    product?.image_url,
+    ...(Array.isArray(product?.view_images) ? product.view_images : []),
+  ];
 
-  return uniqueImages.length > 0 ? uniqueImages : [FALLBACK_IMAGE];
+  const zohoImages = candidates
+    .filter((value) => typeof value === 'string')
+    .map((value) => value.trim())
+    .filter((value) => /^\/static\/zoho_items\/[^/]+$/i.test(value))
+    .map((value) => `${STATIC_ORIGIN}${value}`);
+
+  const uniqueImages = [...new Set(zohoImages)];
+
+  return uniqueImages.length > 0 ? uniqueImages : [PLACEHOLDER_IMAGE];
 };
-
 export default function ProductViewer({ product, onClose, onAddToCart }) {
   const galleryImages = getProductImages(product);
   const variants = Array.isArray(product?.variants) ? product.variants : [];
@@ -273,9 +232,9 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
 
   const handleImageError = (e) => {
     const image = e.currentTarget;
-    if (image.dataset.fallbackApplied || image.getAttribute('src') === FALLBACK_IMAGE) return;
+    if (image.dataset.fallbackApplied || image.getAttribute('src') === PLACEHOLDER_IMAGE) return;
     image.dataset.fallbackApplied = 'true';
-    image.src = FALLBACK_IMAGE;
+    image.src = PLACEHOLDER_IMAGE;
   };
 
   if (!product) return null;
@@ -399,7 +358,7 @@ export default function ProductViewer({ product, onClose, onAddToCart }) {
                   }}
                 >
                   <img
-                    src={baseImage || FALLBACK_IMAGE}
+                    src={baseImage || PLACEHOLDER_IMAGE}
                     alt={productTitle}
                     draggable={false}
                     loading="eager"
