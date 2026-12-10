@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import API from '../api/axios';
 import logoImg from '../assets/MohanFurnituresLogoV2.png';
 import ProductViewer from './ProductViewer';
@@ -23,11 +23,22 @@ const resolveStoreImage = (imageUrl) => {
   if (typeof imageUrl !== 'string') return PLACEHOLDER_IMG;
 
   const image = imageUrl.trim();
-  if (!/^\/static\/zoho_items\/[^/]+$/i.test(image)) {
-    return PLACEHOLDER_IMG;
+  if (!image) return PLACEHOLDER_IMG;
+
+  if (/^\/static\/zoho_items\/[^/]+$/i.test(image)) {
+    return `${API_ORIGIN}${image}`;
   }
 
-  return `${API_ORIGIN}${image}`;
+  try {
+    const parsed = new URL(image);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {
+    // Fall through to placeholder for non-URL strings.
+  }
+
+  return PLACEHOLDER_IMG;
 };
 
 const normalizeSearchText = (value) =>
@@ -68,6 +79,7 @@ const inferCategory = (product) => {
 export default function Storefront() {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -97,17 +109,31 @@ export default function Storefront() {
     'General',
   ];
 
-  useEffect(() => {
+  const fetchProducts = useCallback(() => {
+    setLoading(true);
+    setCatalogError('');
     API.get('/api/products')
       .then((res) => {
-        setProducts(Array.isArray(res.data) ? res.data : res.data?.items || []);
-        setLoading(false);
+        const list = Array.isArray(res.data) ? res.data : res.data?.items || [];
+        setProducts(list);
       })
       .catch((err) => {
         console.error('Failed to load store catalog:', err);
+        setProducts([]);
+        setCatalogError(
+          err?.userMessage ||
+            err?.response?.data?.detail ||
+            'Unable to load active products from Zoho Books right now. Please try again.'
+        );
+      })
+      .finally(() => {
         setLoading(false);
       });
   }, []);
+
+  useEffect(() => {
+    fetchProducts();
+  }, [fetchProducts]);
 
   // Filter products based on category and search query
   const searchTokens = getSearchTokens(searchQuery);
@@ -364,8 +390,23 @@ export default function Storefront() {
       <main style={{ maxWidth: '1400px', margin: '40px auto', padding: '0 5%' }}>
         {loading ? (
           <div style={{ textAlign: 'center', padding: '60px', color: '#77776F', fontSize: '1.1rem' }}>Loading exquisite showroom collection...</div>
+        ) : catalogError ? (
+          <div style={{ textAlign: 'center', padding: '60px', color: '#991B1B', background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: '12px', maxWidth: '640px', margin: '0 auto' }}>
+            <div style={{ fontSize: '1.05rem', fontWeight: '600', marginBottom: '12px' }}>{catalogError}</div>
+            <button
+              type="button"
+              onClick={fetchProducts}
+              style={{ background: '#414B32', color: '#FFFFFF', border: 'none', padding: '10px 20px', borderRadius: '8px', cursor: 'pointer', fontWeight: '600' }}
+            >
+              Retry
+            </button>
+          </div>
         ) : filteredProducts.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '60px', color: '#77776F', fontSize: '1.1rem' }}>No furniture pieces match your search or filter.</div>
+          <div style={{ textAlign: 'center', padding: '60px', color: '#77776F', fontSize: '1.1rem' }}>
+            {products.length === 0
+              ? 'No active furniture products are currently available in the Zoho Books catalogue.'
+              : 'No furniture pieces match your search or filter.'}
+          </div>
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '30px' }}>
             {filteredProducts.map((p) => {

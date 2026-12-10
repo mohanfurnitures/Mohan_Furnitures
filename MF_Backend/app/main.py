@@ -1,4 +1,3 @@
-
 import asyncio
 from contextlib import asynccontextmanager
 import logging
@@ -6,7 +5,7 @@ import os
 import uuid
 from typing import List, Optional
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile, status
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordRequestForm
 from fastapi.staticfiles import StaticFiles
@@ -24,6 +23,8 @@ from app.auth import (
 from app.db import models
 from app.db.database import SessionLocal, engine, get_db
 from app.services.zoho_outbox_worker import drain_zoho_outbox
+from app.zoho_auth import ZohoRateLimitError
+from app.zoho_inventory_sync import sync_inventory_to_db
 
 # ERP Routers
 from app.api.customers import router as customers_router
@@ -125,8 +126,6 @@ async def lifespan(app: FastAPI):
     stop_event = asyncio.Event()
     worker_task = None
 
-    # Zoho synchronization is disabled by default.
-    # Enable explicitly using ZOHO_OUTBOX_ENABLED=true.
     zoho_worker_enabled = (
         os.getenv("ZOHO_OUTBOX_ENABLED", "false").lower()
         in {"true", "1", "yes", "on"}
@@ -152,7 +151,7 @@ allowed_origins = [
     origin.strip()
     for origin in os.getenv(
         "CORS_ALLOW_ORIGINS",
-        "http://localhost:5173,http://127.0.0.1:5173",
+        "http://localhost:5173,http://127.0.0.1:5173,https://mohan-furnitures.onrender.com",
     ).split(",")
     if origin.strip()
 ]
@@ -286,26 +285,49 @@ def admin_update_product(
 
 
 @app.get("/api/products")
-def get_products(db: Session = Depends(get_db)):
-    # Public storefront: only Zoho-linked products with a valid positive
-    # Zoho-synced price. The sync process hides products that are inactive,
-    # non-inventory, or no longer inventory-tracked.
-    query = (
-        db.query(models.Product)
-        .options(selectinload(models.Product.variants))
-        .filter(
-            models.Product.zoho_item_id.isnot(None),
-            models.Product.hidden.is_(False),
-            models.Product.price.isnot(None),
-            models.Product.price > 0,
-        )
-    )
+async def get_products(
+    sync_from_zoho: bool = Query(default=False),
+    db: Session = Depends(get_db),
+):
+    try:
+        if sync_from_zoho:
+            await sync_inventory_to_db(db, create_missing=True)
 
-    products = query.all()
+        products = (
+            db.query(models.Product)
+            .options(selectinload(models.Product.variants))
+            .filter(
+                models.Product.zoho_item_id.isnot(None),
+                models.Product.hidden.is_(False),
+                models.Product.price.isnot(None),
+                models.Product.price > 0,
+            )
+            .order_by(models.Product.id.asc())
+            .all()
+        )
+    except ZohoRateLimitError as exc:
+        logger.warning("Zoho rate limit encountered while serving /api/products: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Zoho Books rate limit reached. Please retry shortly.",
+        ) from exc
+    except SQLAlchemyError as exc:
+        logger.exception("Database error while fetching /api/products")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database unavailable while retrieving products.",
+        ) from exc
+    except Exception as exc:
+        logger.exception("Failed to retrieve products from Zoho-backed catalogue")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Unable to retrieve active products from Zoho Books.",
+        ) from exc
 
     return [
         {
             "id": product.id,
+            "zoho_item_id": product.zoho_item_id,
             "product_code": product.product_code,
             "title": product.title,
             "name": product.title,
@@ -314,7 +336,7 @@ def get_products(db: Session = Depends(get_db)):
             "description": product.description,
             "image_url": product.image_url,
             "in_stock": product.in_stock,
-            "view_images": product.view_images,
+            "view_images": product.view_images or [],
             "open_door_image": product.open_door_image,
             "variants": [
                 {
@@ -326,7 +348,7 @@ def get_products(db: Session = Depends(get_db)):
                     "dimensions": variant.dimensions,
                     "price": float(variant.price) if variant.price is not None else None,
                     "stock_quantity": variant.stock_quantity,
-                    "variant_images": variant.variant_images,
+                    "variant_images": variant.variant_images or [],
                 }
                 for variant in product.variants
             ],
