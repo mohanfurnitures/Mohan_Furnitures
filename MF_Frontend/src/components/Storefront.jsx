@@ -5,9 +5,10 @@ import ProductViewer from './ProductViewer';
 import '../styles/storefront/design-tokens.css';
 import './Storefront.css';
 
-const API_ORIGIN = (
-  import.meta.env?.VITE_API_URL || 'http://127.0.0.1:8000'
-).replace(/\/+$/, '');
+const rawApiEnv = String(import.meta.env?.VITE_API_URL || '').trim();
+const extractedUrl =
+  rawApiEnv.match(/https?:\/\/[^\s\])]+/i)?.[0] || 'http://127.0.0.1:8000';
+const API_ORIGIN = extractedUrl.replace(/\/+$/, '');
 
 const GST_RATE = 18;
 const formatINR = (value) =>
