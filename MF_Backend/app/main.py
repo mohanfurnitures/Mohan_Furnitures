@@ -33,7 +33,16 @@ from app.api.orders import router as orders_router
 from app.api.reports import router as reports_router
 from app.api.variants import router as variants_router
 from app.api.visitor import router as visitor_router
+from decimal import Decimal, ROUND_HALF_UP
 
+def round_to_999(amount: Decimal) -> Decimal:
+    if amount <= Decimal("0"):
+        return Decimal("0.00")
+    thousands = ((amount + Decimal("1")) / Decimal("1000")).quantize(
+        Decimal("1"), rounding=ROUND_HALF_UP
+    )
+    snapped = thousands * Decimal("1000") - Decimal("1")
+    return max(Decimal("999.00"), snapped).quantize(Decimal("0.01"))
 logger = logging.getLogger(__name__)
 
 # Directories and Configuration

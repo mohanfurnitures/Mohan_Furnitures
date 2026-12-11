@@ -20,7 +20,24 @@ from app.payments import (
     verify_razorpay_webhook_signature,
 )
 from app.services.zoho_outbox import enqueue_zoho_event
+from decimal import Decimal, ROUND_HALF_UP
 
+
+def round_to_999(amount: Decimal) -> Decimal:
+    if amount <= Decimal("0"):
+        return Decimal("0.00")
+    thousands = ((amount + Decimal("1")) / Decimal("1000")).quantize(
+        Decimal("1"), rounding=ROUND_HALF_UP
+    )
+    snapped = thousands * Decimal("1000") - Decimal("1")
+    return max(Decimal("999.00"), snapped).quantize(Decimal("0.01"))
+
+
+# Inside checkout initiation after computing subtotal and gst (18%):
+raw_total = (subtotal + gst).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+final_payable = round_to_999(raw_total)
+round_off_adjustment = (final_payable - raw_total).quantize(Decimal("0.01"))
+razorpay_amount_paise = int((final_payable * Decimal("100")).to_integral_value(rounding=ROUND_HALF_UP))
 
 router = APIRouter(prefix="/api/orders", tags=["Order Management"])
 

@@ -16,7 +16,12 @@ const formatINR = (value) =>
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
-
+const roundTo999 = (amount) => {
+  const val = Number(amount || 0);
+  if (val <= 0) return 0;
+  const rounded = Math.round((val + 1) / 1000) * 1000 - 1;
+  return Math.max(999, rounded);
+};
 const PLACEHOLDER_IMG =
   "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='450' viewBox='0 0 600 450'%3E%3Crect width='600' height='450' fill='%23F2F0EB'/%3E%3Ctext x='300' y='225' text-anchor='middle' dominant-baseline='middle' fill='%23918B80' font-family='Arial' font-size='22'%3EImage unavailable%3C/text%3E%3C/svg%3E";
 
@@ -212,14 +217,25 @@ export default function Storefront() {
   };
 
   // Frontend totals are estimates for display only.
-  // The backend recalculates subtotal, GST and final payable amount.
+  // The backend recalculates subtotal, GST, round-off, and final payable amount.
   const cartTotal = cart.reduce(
     (sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 1),
     0
   );
-  const cartGst = Math.round((cartTotal * GST_RATE / 100 + Number.EPSILON) * 100) / 100;
-  const cartGrandTotal = Math.round((cartTotal + cartGst + Number.EPSILON) * 100) / 100;
+  const cartGst = Math.round(((cartTotal * GST_RATE) / 100 + Number.EPSILON) * 100) / 100;
+  const rawGrandTotal = Math.round((cartTotal + cartGst + Number.EPSILON) * 100) / 100;
+  const cartGrandTotal = roundTo999(rawGrandTotal);
+  const cartRoundOff =
+    cartGrandTotal > 0
+      ? Math.round((cartGrandTotal - rawGrandTotal + Number.EPSILON) * 100) / 100
+      : 0;
   const cartCount = cart.reduce((sum, item) => sum + Number(item.quantity || 1), 0);
+
+  const handleBackToCart = () => {
+    setIsCheckoutOpen(false);
+    setCheckoutStep(1);
+    setIsCartOpen(true);
+  };
 
   const handleCheckoutSubmit = (e) => {
     e.preventDefault();
@@ -561,16 +577,23 @@ export default function Storefront() {
                   <span>Subtotal (excluding GST):</span>
                   <span>{formatINR(cartTotal)}</span>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px', fontSize: '0.9rem', color: '#392D23' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', fontSize: '0.9rem', color: '#392D23' }}>
                   <span>GST ({GST_RATE}%):</span>
                   <span>{formatINR(cartGst)}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px', fontSize: '0.85rem', color: '#77776F' }}>
+                  <span>Round Off:</span>
+                  <span>
+                    {cartRoundOff >= 0 ? '+' : '-'}
+                    {formatINR(Math.abs(cartRoundOff))}
+                  </span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', paddingTop: '12px', borderTop: '1px solid #E5E2D9', fontSize: '1.05rem', fontWeight: '700', color: '#392D23' }}>
                   <span>Total payable:</span>
                   <span>{formatINR(cartGrandTotal)}</span>
                 </div>
                 <p style={{ fontSize: '0.75rem', color: '#77776F', margin: '0 0 15px', lineHeight: 1.4 }}>
-                  Product prices exclude GST. 18% GST is added at checkout. Final amount is calculated by the server.
+                  Product prices exclude GST. 18% GST is added and rounded to 999 at checkout. Final amount is calculated by the server.
                 </p>
                 <button
                   type="button"
@@ -600,6 +623,25 @@ export default function Storefront() {
 
             {checkoutStep === 1 ? (
               <form onSubmit={handleCheckoutSubmit}>
+                <button
+                  type="button"
+                  onClick={handleBackToCart}
+                  style={{
+                    background: 'transparent',
+                    border: 'none',
+                    color: '#414B32',
+                    fontWeight: '600',
+                    fontSize: '0.85rem',
+                    cursor: 'pointer',
+                    padding: 0,
+                    marginBottom: '10px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                  }}
+                >
+                  ← Back to Cart
+                </button>
                 <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: '1.4rem', color: '#392D23', marginBottom: '5px' }}>
                   Delivery & Order Details
                 </h2>
@@ -645,16 +687,23 @@ export default function Storefront() {
                       <span>Subtotal (excluding GST):</span>
                       <span>{formatINR(cartTotal)}</span>
                     </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px', fontSize: '0.9rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', fontSize: '0.9rem' }}>
                       <span>GST ({GST_RATE}%):</span>
                       <span>{formatINR(cartGst)}</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px', fontSize: '0.85rem', color: '#77776F' }}>
+                      <span>Round Off:</span>
+                      <span>
+                        {cartRoundOff >= 0 ? '+' : '-'}
+                        {formatINR(Math.abs(cartRoundOff))}
+                      </span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid #D8D8CE', paddingTop: '10px', fontWeight: '700' }}>
                       <span>Total payable:</span>
                       <span>{formatINR(cartGrandTotal)}</span>
                     </div>
                     <p style={{ fontSize: '0.75rem', color: '#77776F', margin: '8px 0 0', lineHeight: 1.4 }}>
-                      Final amount is calculated by the server. 18% GST is applicable at checkout.
+                      Final amount is calculated by the server. 18% GST and round-off to 999 are applied at checkout.
                     </p>
                   </div>
 
