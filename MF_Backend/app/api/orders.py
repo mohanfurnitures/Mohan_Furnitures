@@ -2,7 +2,7 @@
 import datetime
 import hashlib
 import json
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from typing import List, Literal, Optional
 
 import json as _json
@@ -20,7 +20,6 @@ from app.payments import (
     verify_razorpay_webhook_signature,
 )
 from app.services.zoho_outbox import enqueue_zoho_event
-from decimal import Decimal, ROUND_HALF_UP
 
 
 def round_to_999(amount: Decimal) -> Decimal:
@@ -32,12 +31,6 @@ def round_to_999(amount: Decimal) -> Decimal:
     snapped = thousands * Decimal("1000") - Decimal("1")
     return max(Decimal("999.00"), snapped).quantize(Decimal("0.01"))
 
-
-# Inside checkout initiation after computing subtotal and gst (18%):
-raw_total = (subtotal + gst).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-final_payable = round_to_999(raw_total)
-round_off_adjustment = (final_payable - raw_total).quantize(Decimal("0.01"))
-razorpay_amount_paise = int((final_payable * Decimal("100")).to_integral_value(rounding=ROUND_HALF_UP))
 
 router = APIRouter(prefix="/api/orders", tags=["Order Management"])
 
@@ -72,12 +65,14 @@ def _order_tax_breakdown(order):
     gst_rate = Decimal(str(order.gst_rate or Decimal("0.00")))
     gst_amount = _money(order.gst_amount or Decimal("0.00"))
     total = _money(order.total_amount)
+    round_off_adjustment = (total - subtotal - gst_amount).quantize(Q2)
 
     return {
         "subtotal": float(subtotal),
         "gst_rate": float(gst_rate),
         "gst_amount": float(gst_amount),
         "total_amount": float(total),
+        "round_off_adjustment": float(round_off_adjustment),
     }
 
 
@@ -238,6 +233,7 @@ def initiate_order_checkout(
                 "gst_rate": breakdown["gst_rate"],
                 "gst_amount": breakdown["gst_amount"],
                 "total_amount": breakdown["total_amount"],
+                "round_off_adjustment": breakdown["round_off_adjustment"],
                 "idempotent_replay": True,
             }
 
@@ -254,7 +250,19 @@ def initiate_order_checkout(
         )
 
     # Calculate GST on the complete eligible cart subtotal.
-    gst_amount, total_amount = _calculate_gst(subtotal_amount)
+    gst_amount, _ = _calculate_gst(subtotal_amount)
+    raw_total = (subtotal_amount + gst_amount).quantize(
+        Decimal("0.01"),
+        rounding=ROUND_HALF_UP,
+    )
+    final_payable = round_to_999(raw_total)
+    round_off_adjustment = (final_payable - raw_total).quantize(Decimal("0.01"))
+    razorpay_amount_paise = int(
+        (final_payable * Decimal("100")).to_integral_value(
+            rounding=ROUND_HALF_UP,
+        )
+    )
+    total_amount = final_payable
 
     if total_amount <= Decimal("0.00"):
         raise HTTPException(
@@ -335,13 +343,14 @@ def initiate_order_checkout(
     return {
         "order_reference": order_ref,
         "razorpay_order_id": rzp_order["id"],
-        "amount": rzp_order["amount"],
+        "amount": razorpay_amount_paise,
         "currency": rzp_order["currency"],
         "key_id": get_razorpay_key_id(),
         "subtotal": float(subtotal_amount),
         "gst_rate": float(GST_RATE),
         "gst_amount": float(gst_amount),
         "total_amount": float(total_amount),
+        "round_off_adjustment": float(round_off_adjustment),
         "request_fingerprint": request_fingerprint,
     }
 
