@@ -1,13 +1,12 @@
-
 import datetime
 import hashlib
-import json
-from decimal import Decimal
+import json as _json
+import re
+from decimal import Decimal, ROUND_HALF_UP
 from typing import List, Literal, Optional
 
-import json as _json
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.auth import require_admin_auth, require_permission
@@ -20,7 +19,8 @@ from app.payments import (
     verify_razorpay_webhook_signature,
 )
 from app.services.zoho_outbox import enqueue_zoho_event
-from decimal import Decimal, ROUND_HALF_UP
+
+E164_PHONE_RE = re.compile(r"^\+[1-9]\d{6,14}$")
 
 
 def round_to_999(amount: Decimal) -> Decimal:
@@ -31,10 +31,6 @@ def round_to_999(amount: Decimal) -> Decimal:
     )
     snapped = thousands * Decimal("1000") - Decimal("1")
     return max(Decimal("999.00"), snapped).quantize(Decimal("0.01"))
-def _calculate_gst(subtotal: Decimal):
-    gst_amount = _money(subtotal * GST_RATE / GST_DIVISOR)
-    total_amount = round_to_999(raw_total)
-    return gst_amount, total_amount
 
 
 router = APIRouter(prefix="/api/orders", tags=["Order Management"])
@@ -91,11 +87,37 @@ class CheckoutItemSchema(BaseModel):
 class CheckoutCreateSchema(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    customer_name: str
-    customer_phone: str
+    customer_name: str = Field(..., min_length=2, max_length=120)
+    customer_phone: str = Field(..., min_length=8, max_length=20)
     customer_email: Optional[str] = None
-    shipping_address: str
+    shipping_address: str = Field(..., min_length=8, max_length=500)
     items: List[CheckoutItemSchema]
+
+    @field_validator("customer_name", "shipping_address")
+    @classmethod
+    def strip_and_require_non_empty(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("This field is required and cannot be blank.")
+        return cleaned
+
+    @field_validator("customer_phone")
+    @classmethod
+    def validate_country_code_phone(cls, v: str) -> str:
+        raw = (v or "").strip()
+        cleaned = (
+            f"+{re.sub(r'\\D', '', raw)}"
+            if raw.startswith("+")
+            else re.sub(r"\D", "", raw)
+        )
+        if not cleaned.startswith("+") or not E164_PHONE_RE.match(cleaned):
+            raise ValueError(
+                "Phone number must include a country code (e.g. +919840012345) and 7 to 15 digits."
+            )
+        digits_only = cleaned[1:]
+        if len(set(digits_only)) == 1 or digits_only.endswith("1234567890"):
+            raise ValueError("Please enter a valid contact number.")
+        return cleaned
 
 
 class PaymentVerificationSchema(BaseModel):
@@ -205,7 +227,7 @@ def initiate_order_checkout(
     ),
 ):
     request_fingerprint = hashlib.sha256(
-        json.dumps(
+        _json.dumps(
             payload.model_dump(),
             sort_keys=True,
             default=str,
@@ -315,7 +337,7 @@ def initiate_order_checkout(
 
         db.add(order_item)
 
-    # Razorpay receives the final amount INCLUDING GST.
+    # Razorpay receives the final amount INCLUDING GST and 999 round-off.
     rzp_order = create_razorpay_order(
         total_amount,
         receipt=order_ref,
