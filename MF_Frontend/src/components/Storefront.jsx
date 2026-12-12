@@ -25,6 +25,24 @@ const roundTo999 = (amount) => {
 const PLACEHOLDER_IMG =
   "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='450' viewBox='0 0 600 450'%3E%3Crect width='600' height='450' fill='%23F2F0EB'/%3E%3Ctext x='300' y='225' text-anchor='middle' dominant-baseline='middle' fill='%23918B80' font-family='Arial' font-size='22'%3EImage unavailable%3C/text%3E%3C/svg%3E";
 
+const COUNTRY_CODES = [
+  { code: '+91', label: '🇮🇳 India (+91)', minDigits: 10, maxDigits: 10 },
+  { code: '+1', label: '🇺🇸 US / Canada (+1)', minDigits: 10, maxDigits: 10 },
+  { code: '+44', label: '🇬🇧 UK (+44)', minDigits: 7, maxDigits: 11 },
+  { code: '+971', label: '🇦🇪 UAE (+971)', minDigits: 7, maxDigits: 9 },
+  { code: '+966', label: '🇸🇦 Saudi Arabia (+966)', minDigits: 8, maxDigits: 9 },
+  { code: '+974', label: '🇶🇦 Qatar (+974)', minDigits: 8, maxDigits: 8 },
+  { code: '+965', label: '🇰🇼 Kuwait (+965)', minDigits: 8, maxDigits: 8 },
+  { code: '+968', label: '🇴🇲 Oman (+968)', minDigits: 8, maxDigits: 8 },
+  { code: '+65', label: '🇸🇬 Singapore (+65)', minDigits: 8, maxDigits: 8 },
+  { code: '+60', label: '🇲🇾 Malaysia (+60)', minDigits: 8, maxDigits: 10 },
+  { code: '+61', label: '🇦🇺 Australia (+61)', minDigits: 6, maxDigits: 9 },
+  { code: '+64', label: '🇳🇿 New Zealand (+64)', minDigits: 8, maxDigits: 10 },
+  { code: '+49', label: '🇩🇪 Germany (+49)', minDigits: 6, maxDigits: 13 },
+  { code: '+33', label: '🇫🇷 France (+33)', minDigits: 8, maxDigits: 9 },
+  { code: '+81', label: '🇯🇵 Japan (+81)', minDigits: 9, maxDigits: 10 },
+];
+
 const resolveStoreImage = (imageUrl) => {
   if (typeof imageUrl !== 'string') return PLACEHOLDER_IMG;
 
@@ -82,6 +100,124 @@ const inferCategory = (product) => {
   return 'General';
 };
 
+const buildE164Phone = (dialCode, rawPhone) => {
+  const codeDigits = String(dialCode || '').replace(/\D/g, '');
+  let localDigits = String(rawPhone || '').trim().replace(/\D/g, '');
+
+  if (
+    codeDigits &&
+    localDigits.startsWith(codeDigits) &&
+    localDigits.length > codeDigits.length + 5
+  ) {
+    localDigits = localDigits.slice(codeDigits.length);
+  }
+
+  return {
+    codeDigits,
+    localDigits,
+    e164: codeDigits && localDigits ? `+${codeDigits}${localDigits}` : '',
+  };
+};
+
+const validatePhoneWithCountry = (dialCode, rawPhone) => {
+  const { codeDigits, localDigits } = buildE164Phone(dialCode, rawPhone);
+
+  if (!/^[1-9]\d{0,3}$/.test(codeDigits)) {
+    return 'Please select a valid country code.';
+  }
+  if (!localDigits) {
+    return 'Phone number is required.';
+  }
+
+  const matchedCountry = COUNTRY_CODES.find((c) => c.code === `+${codeDigits}`);
+  const minLocal = matchedCountry ? matchedCountry.minDigits : 5;
+  const maxLocal = matchedCountry ? matchedCountry.maxDigits : 13;
+
+  if (localDigits.length < minLocal || localDigits.length > maxLocal) {
+    return matchedCountry
+      ? `Enter a valid ${matchedCountry.label} number (${minLocal}${minLocal === maxLocal ? '' : `–${maxLocal}`} digits).`
+      : 'Enter a valid subscriber number.';
+  }
+
+  if (!/^[1-9]\d*$/.test(localDigits)) {
+    return 'Phone number cannot start with 0.';
+  }
+
+  if (/^(\d)\1+$/.test(localDigits) || localDigits === '1234567890') {
+    return 'Please enter a genuine contact number.';
+  }
+
+  return '';
+};
+
+const validateAddress = (rawAddress) => {
+  const cleaned = String(rawAddress || '').trim().replace(/\s+/g, ' ');
+  if (!cleaned) {
+    return 'Delivery address is required.';
+  }
+  if (cleaned.length < 15) {
+    return 'Please enter a complete address (door/house no., street, area, city, and postal code).';
+  }
+  if (cleaned.length > 500) {
+    return 'Delivery address must be 500 characters or fewer.';
+  }
+
+  const lower = cleaned.toLowerCase();
+  const placeholderPhrases = [
+    'no, street, area, landmark, city',
+    'door no, street name',
+    'street, area, city',
+    'test address',
+    'asdf',
+    'qwerty',
+    'na',
+    'n/a',
+    'none',
+    'nil',
+  ];
+  if (placeholderPhrases.some((phrase) => lower === phrase || lower.startsWith('no, street'))) {
+    return 'Please enter your actual delivery address instead of sample text.';
+  }
+
+  // Must contain at least 3 distinct word tokens and both letters and a door/plot/postal number
+  const words = cleaned.split(/[\s,.-]+/).filter(Boolean);
+  if (words.length < 3) {
+    return 'Include street, locality/area, and city or postal code.';
+  }
+  if (!/[a-zA-Z]{2,}/.test(cleaned) || !/\d/.test(cleaned)) {
+    return 'Include a house/flat/plot number or postal/PIN code along with street and city.';
+  }
+  if (/^(.)\1{5,}$/.test(cleaned.replace(/\s/g, ''))) {
+    return 'Please enter a genuine delivery address.';
+  }
+
+  return '';
+};
+
+const validateCheckoutForm = (info, dialCode) => {
+  const errors = {};
+
+  if (!info.name || !info.name.trim()) {
+    errors.name = 'Full name is required.';
+  } else if (info.name.trim().length < 2) {
+    errors.name = 'Please enter at least 2 characters for your name.';
+  } else if (!/[a-zA-Z]{2,}/.test(info.name.trim())) {
+    errors.name = 'Please enter a valid customer name.';
+  }
+
+  const phoneError = validatePhoneWithCountry(dialCode, info.phone);
+  if (phoneError) {
+    errors.phone = phoneError;
+  }
+
+  const addressError = validateAddress(info.address);
+  if (addressError) {
+    errors.address = addressError;
+  }
+
+  return errors;
+};
+
 export default function Storefront() {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -101,7 +237,9 @@ export default function Storefront() {
   const [checkoutStep, setCheckoutStep] = useState(1); // 1: Form, 2: Success
   const [orderRef, setOrderRef] = useState('');
   const [submittingCheckout, setSubmittingCheckout] = useState(false);
+  const [countryCode, setCountryCode] = useState('+91');
   const [customerInfo, setCustomerInfo] = useState({ name: '', phone: '', address: '' });
+  const [checkoutErrors, setCheckoutErrors] = useState({});
 
   const categories = [
     'All',
@@ -232,6 +370,7 @@ export default function Storefront() {
   const cartCount = cart.reduce((sum, item) => sum + Number(item.quantity || 1), 0);
 
   const handleBackToCart = () => {
+    setCheckoutErrors({});
     setIsCheckoutOpen(false);
     setCheckoutStep(1);
     setIsCartOpen(true);
@@ -240,11 +379,20 @@ export default function Storefront() {
   const handleCheckoutSubmit = (e) => {
     e.preventDefault();
     if (!cart.length) return;
-    if (!customerInfo.name.trim() || !customerInfo.phone.trim() || !customerInfo.address.trim()) {
-      alert('Please fill in all delivery details.');
+
+    const errors = validateCheckoutForm(customerInfo, countryCode);
+    setCheckoutErrors(errors);
+    if (Object.keys(errors).length > 0) {
       return;
     }
-    handleRazorpayPayment(customerInfo);
+
+    const { e164 } = buildE164Phone(countryCode, customerInfo.phone);
+    handleRazorpayPayment({
+      ...customerInfo,
+      name: customerInfo.name.trim(),
+      phone: e164,
+      address: customerInfo.address.trim().replace(/\s+/g, ' '),
+    });
   };
 
   const handleRazorpayPayment = async (info) => {
@@ -319,22 +467,54 @@ export default function Storefront() {
       rzp.open();
     } catch (err) {
       console.error('Payment Error:', err);
-      alert(
-        err?.userMessage ||
-          err?.response?.data?.detail ||
-          'Could not initialize gateway. Check backend connection.'
-      );
+      const detail = err?.response?.data?.detail;
+      const readableError = Array.isArray(detail)
+        ? detail.map((d) => d.msg).join('\n')
+        : err?.userMessage || detail || 'Could not initialize gateway. Check backend connection.';
+      alert(readableError);
     } finally {
       setSubmittingCheckout(false);
     }
   };
 
   return (
-    <div className="mf-storefront" style={{ width: '100%', minHeight: '100vh', background: '#F7F8F6', color: '#392D23', fontFamily: "'Plus Jakarta Sans', sans-serif" }}>
-
+    <div
+      className="mf-storefront"
+      style={{
+        width: '100%',
+        maxWidth: '100vw',
+        overflowX: 'hidden',
+        boxSizing: 'border-box',
+        minHeight: '100vh',
+        background: '#F7F8F6',
+        color: '#392D23',
+        fontFamily: "'Plus Jakarta Sans', sans-serif",
+      }}
+    >
       {/* Top Header / Navbar */}
-      <header className="storefront-header" style={{ background: '#FFFFFF', borderBottom: '1px solid #E5E2D9', padding: '16px 5%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', position: 'sticky', top: 0, zIndex: 1000, boxShadow: '0 4px 20px rgba(57, 45, 35, 0.03)' }}>
-        <div className="storefront-brand" style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+      <header
+        className="storefront-header"
+        style={{
+          background: '#FFFFFF',
+          borderBottom: '1px solid #E5E2D9',
+          padding: '16px 5%',
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: '12px',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          position: 'sticky',
+          top: 0,
+          zIndex: 1000,
+          boxShadow: '0 4px 20px rgba(57, 45, 35, 0.03)',
+          maxWidth: '100%',
+          boxSizing: 'border-box',
+        }}
+      >
+        <div
+          className="storefront-brand"
+          style={{ display: 'flex', alignItems: 'center', gap: '14px', minWidth: 0, flex: '1 1 auto' }}
+        >
           <img src={logoImg} alt="Mohan Furnitures" className="storefront-brand-logo" />
           <div className="storefront-brand-details">
             <span style={{ fontSize: '0.75rem', letterSpacing: '1.5px', textTransform: 'uppercase', color: '#A77B4D', fontWeight: '700' }}>Established 70+ Years</span>
@@ -342,23 +522,27 @@ export default function Storefront() {
           </div>
         </div>
 
-        {/* Live Search Bar */}
-        <div className="storefront-search" style={{ flex: 1, maxWidth: '450px', margin: '0 20px' }}>
-          <input
-            type="text"
-            placeholder="Search teak mandirs, sofa sets, SKUs..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            style={{ width: '100%', padding: '10px 16px', borderRadius: '25px', border: '1px solid #E5E2D9', background: '#F7F8F6', color: '#000000', WebkitTextFillColor: '#000000', fontSize: '0.9rem', outline: 'none' }}
-          />
-        </div>
-
         {/* Cart Trigger Button */}
         <button
           type="button"
           className="storefront-cart-button"
           onClick={() => setIsCartOpen(true)}
-          style={{ background: '#414B32', color: '#FFFFFF', border: 'none', padding: '10px 20px', borderRadius: '25px', cursor: 'pointer', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.9rem', boxShadow: '0 4px 12px rgba(65, 75, 50, 0.2)' }}
+          style={{
+            background: '#414B32',
+            color: '#FFFFFF',
+            border: 'none',
+            padding: '10px 20px',
+            borderRadius: '25px',
+            cursor: 'pointer',
+            fontWeight: '600',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            fontSize: '0.9rem',
+            boxShadow: '0 4px 12px rgba(65, 75, 50, 0.2)',
+            flexShrink: 0,
+            whiteSpace: 'nowrap',
+          }}
         >
           <span>🛒 Cart</span>
           {cartCount > 0 && (
@@ -367,6 +551,20 @@ export default function Storefront() {
             </span>
           )}
         </button>
+
+        {/* Live Search Bar */}
+        <div
+          className="storefront-search"
+          style={{ flex: '1 1 240px', maxWidth: '450px', minWidth: 0 }}
+        >
+          <input
+            type="text"
+            placeholder="Search teak mandirs, sofa sets, SKUs..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            style={{ width: '100%', boxSizing: 'border-box', padding: '10px 16px', borderRadius: '25px', border: '1px solid #E5E2D9', background: '#F7F8F6', color: '#000000', WebkitTextFillColor: '#000000', fontSize: '0.9rem', outline: 'none' }}
+          />
+        </div>
       </header>
 
       {/* Hero Banner */}
@@ -622,7 +820,7 @@ export default function Storefront() {
             </button>
 
             {checkoutStep === 1 ? (
-              <form onSubmit={handleCheckoutSubmit}>
+              <form onSubmit={handleCheckoutSubmit} noValidate>
                 <button
                   type="button"
                   onClick={handleBackToCart}
@@ -649,37 +847,126 @@ export default function Storefront() {
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
                   <div>
-                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '6px' }}>Full Name</label>
+                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '6px' }}>
+                      Full Name <span style={{ color: '#B91C1C' }}>*</span>
+                    </label>
                     <input
                       type="text"
                       required
                       placeholder="e.g. Rajesh Kumar"
                       value={customerInfo.name}
-                      onChange={(e) => setCustomerInfo({ ...customerInfo, name: e.target.value })}
-                      style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #E5E2D9', backgroundColor: '#ffffff', color: '#000000', WebkitTextFillColor: '#000000' }}
+                      onChange={(e) => {
+                        setCustomerInfo({ ...customerInfo, name: e.target.value });
+                        if (checkoutErrors.name) setCheckoutErrors((prev) => ({ ...prev, name: '' }));
+                      }}
+                      style={{
+                        width: '100%',
+                        boxSizing: 'border-box',
+                        padding: '10px',
+                        borderRadius: '6px',
+                        border: `1px solid ${checkoutErrors.name ? '#B91C1C' : '#E5E2D9'}`,
+                        backgroundColor: '#ffffff',
+                        color: '#000000',
+                        WebkitTextFillColor: '#000000',
+                      }}
                     />
+                    {checkoutErrors.name && (
+                      <span style={{ color: '#B91C1C', fontSize: '0.78rem', marginTop: '4px', display: 'block' }}>
+                        {checkoutErrors.name}
+                      </span>
+                    )}
                   </div>
+
                   <div>
-                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '6px' }}>Phone Number</label>
-                    <input
-                      type="tel"
-                      required
-                      placeholder="e.g. 98400 12345"
-                      value={customerInfo.phone}
-                      onChange={(e) => setCustomerInfo({ ...customerInfo, phone: e.target.value })}
-                      style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #E5E2D9', backgroundColor: '#ffffff', color: '#000000', WebkitTextFillColor: '#000000' }}
-                    />
+                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '6px' }}>
+                      Phone Number <span style={{ color: '#B91C1C' }}>*</span>
+                    </label>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <select
+                        aria-label="Country Code"
+                        value={countryCode}
+                        onChange={(e) => {
+                          setCountryCode(e.target.value);
+                          if (checkoutErrors.phone) setCheckoutErrors((prev) => ({ ...prev, phone: '' }));
+                        }}
+                        style={{
+                          padding: '10px 8px',
+                          borderRadius: '6px',
+                          border: `1px solid ${checkoutErrors.phone ? '#B91C1C' : '#E5E2D9'}`,
+                          backgroundColor: '#ffffff',
+                          color: '#000000',
+                          fontWeight: '600',
+                          flexShrink: 0,
+                          maxWidth: '175px',
+                        }}
+                      >
+                        {COUNTRY_CODES.map((c) => (
+                          <option key={c.code} value={c.code}>
+                            {c.label}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="tel"
+                        inputMode="tel"
+                        autoComplete="tel-national"
+                        required
+                        maxLength={16}
+                        placeholder="e.g. 98400 12345"
+                        value={customerInfo.phone}
+                        onChange={(e) => {
+                          setCustomerInfo({ ...customerInfo, phone: e.target.value });
+                          if (checkoutErrors.phone) setCheckoutErrors((prev) => ({ ...prev, phone: '' }));
+                        }}
+                        style={{
+                          flex: 1,
+                          minWidth: 0,
+                          boxSizing: 'border-box',
+                          padding: '10px',
+                          borderRadius: '6px',
+                          border: `1px solid ${checkoutErrors.phone ? '#B91C1C' : '#E5E2D9'}`,
+                          backgroundColor: '#ffffff',
+                          color: '#000000',
+                          WebkitTextFillColor: '#000000',
+                        }}
+                      />
+                    </div>
+                    {checkoutErrors.phone && (
+                      <span style={{ color: '#B91C1C', fontSize: '0.78rem', marginTop: '4px', display: 'block' }}>
+                        {checkoutErrors.phone}
+                      </span>
+                    )}
                   </div>
+
                   <div>
-                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '6px' }}>Delivery Address</label>
+                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '6px' }}>
+                      Delivery Address <span style={{ color: '#B91C1C' }}>*</span>
+                    </label>
                     <textarea
                       rows="3"
                       required
-                      placeholder="Door no, street name, Virugambakkam / nearby area..."
+                      placeholder="e.g. No. 12, Arcot Road, Virugambakkam, Chennai 600092"
                       value={customerInfo.address}
-                      onChange={(e) => setCustomerInfo({ ...customerInfo, address: e.target.value })}
-                      style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #E5E2D9', backgroundColor: '#ffffff', color: '#000000', WebkitTextFillColor: '#000000' }}
+                      onChange={(e) => {
+                        setCustomerInfo({ ...customerInfo, address: e.target.value });
+                        if (checkoutErrors.address) setCheckoutErrors((prev) => ({ ...prev, address: '' }));
+                      }}
+                      style={{
+                        width: '100%',
+                        boxSizing: 'border-box',
+                        padding: '10px',
+                        borderRadius: '6px',
+                        border: `1px solid ${checkoutErrors.address ? '#B91C1C' : '#E5E2D9'}`,
+                        backgroundColor: '#ffffff',
+                        color: '#000000',
+                        WebkitTextFillColor: '#000000',
+                      }}
                     />
+                    {checkoutErrors.address && (
+                      <span style={{ color: '#B91C1C', fontSize: '0.78rem', marginTop: '4px', display: 'block' }}>
+                        {checkoutErrors.address}
+                      </span>
+                    )}
                   </div>
 
                   <div style={{ background: '#F0F0E9', padding: '15px', borderRadius: '8px', margin: '10px 0' }}>
