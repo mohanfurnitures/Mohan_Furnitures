@@ -21,6 +21,16 @@ from app.payments import (
 from app.services.zoho_outbox import enqueue_zoho_event
 
 E164_PHONE_RE = re.compile(r"^\+[1-9]\d{6,14}$")
+BLOCKED_ADDRESS_PHRASES = (
+    "no, street, area, landmark, city",
+    "door no, street name",
+    "street, area, city",
+    "test address",
+    "asdf",
+    "qwerty",
+    "none",
+    "nil",
+)
 
 
 def round_to_999(amount: Decimal) -> Decimal:
@@ -90,26 +100,52 @@ class CheckoutCreateSchema(BaseModel):
     customer_name: str = Field(..., min_length=2, max_length=120)
     customer_phone: str = Field(..., min_length=8, max_length=20)
     customer_email: Optional[str] = None
-    shipping_address: str = Field(..., min_length=8, max_length=500)
+    shipping_address: str = Field(..., min_length=15, max_length=500)
     items: List[CheckoutItemSchema]
 
-    @field_validator("customer_name", "shipping_address")
+    @field_validator("customer_name")
     @classmethod
-    def strip_and_require_non_empty(cls, v: str) -> str:
-        cleaned = v.strip()
-        if not cleaned:
-            raise ValueError("This field is required and cannot be blank.")
+    def validate_customer_name(cls, v: str) -> str:
+        cleaned = re.sub(r"\s+", " ", (v or "").strip())
+        if len(cleaned) < 2 or not re.search(r"[A-Za-z]{2,}", cleaned):
+            raise ValueError("Please enter a valid customer name.")
+        return cleaned
+
+    @field_validator("shipping_address")
+    @classmethod
+    def validate_shipping_address(cls, v: str) -> str:
+        cleaned = re.sub(r"\s+", " ", (v or "").strip())
+        if len(cleaned) < 15:
+            raise ValueError(
+                "Please enter a complete delivery address (house/flat no., street, area, city, and postal code)."
+            )
+        lower = cleaned.lower()
+        if any(
+            lower == phrase or lower.startswith("no, street")
+            for phrase in BLOCKED_ADDRESS_PHRASES
+        ):
+            raise ValueError(
+                "Please enter your actual delivery address instead of placeholder text."
+            )
+        words = [w for w in re.split(r"[\s,.-]+", cleaned) if w]
+        if (
+            len(words) < 3
+            or not re.search(r"[A-Za-z]{2,}", cleaned)
+            or not re.search(r"\d", cleaned)
+        ):
+            raise ValueError(
+                "Delivery address must include a house/plot number or postal code along with street and city."
+            )
+        if len(set(cleaned.replace(" ", "").lower())) <= 3:
+            raise ValueError("Please enter a genuine delivery address.")
         return cleaned
 
     @field_validator("customer_phone")
     @classmethod
     def validate_country_code_phone(cls, v: str) -> str:
         raw = (v or "").strip()
-        cleaned = (
-            f"+{re.sub(r'\\D', '', raw)}"
-            if raw.startswith("+")
-            else re.sub(r"\D", "", raw)
-        )
+        digits = re.sub(r"\D", "", raw)
+        cleaned = f"+{digits}" if raw.startswith("+") else digits
         if not cleaned.startswith("+") or not E164_PHONE_RE.match(cleaned):
             raise ValueError(
                 "Phone number must include a country code (e.g. +919840012345) and 7 to 15 digits."
