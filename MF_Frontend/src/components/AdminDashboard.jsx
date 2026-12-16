@@ -37,6 +37,62 @@ export default function AdminDashboard({
   const [submitting, setSubmitting] = useState(false);
   const [editingProductId, setEditingProductId] = useState(null);
   const [togglingHiddenId, setTogglingHiddenId] = useState(null);
+  const [updatingCategoryId, setUpdatingCategoryId] = useState(null);
+  const [outOfStockMode, setOutOfStockMode] = useState(() => {
+    try {
+      const saved = localStorage.getItem('mf_out_of_stock_mode');
+      return ['hide', 'enquire', 'notify'].includes(saved) ? saved : 'hide';
+    } catch {
+      return 'hide';
+    }
+  });
+  const [restockAlerts, setRestockAlerts] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('mf_restock_alerts') || '[]');
+    } catch {
+      return [];
+    }
+  });
+
+  const handleOutOfStockModeChange = (nextMode) => {
+    setOutOfStockMode(nextMode);
+    try {
+      localStorage.setItem('mf_out_of_stock_mode', nextMode);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+
+  const handleQuickCategoryChange = async (product, nextCategory) => {
+    if (!product?.id || !nextCategory || nextCategory === product.category) return;
+    setUpdatingCategoryId(product.id);
+    try {
+      const res = await fetch(`${API_BASE}/api/admin/products/${product.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({
+          title: product.title || product.name || '',
+          product_code: product.product_code || null,
+          category: nextCategory,
+          price: Number(product.price || 0),
+          description: product.description || '',
+          in_stock: product.in_stock !== false,
+          hidden: Boolean(product.hidden),
+          image_url: product.image_url || null,
+          view_images: Array.isArray(product.view_images) ? product.view_images : undefined,
+        }),
+      });
+      if (await handleAuthResponse(res)) return;
+      if (!res.ok) throw new Error(await res.text());
+      await fetchProducts();
+    } catch (err) {
+      console.error('Failed to update category:', err);
+      alert(`Could not update category: ${err.message || 'Please try again.'}`);
+    } finally {
+      setUpdatingCategoryId(null);
+    }
+  };
   const previewUrls = useRef(new Set());
 
   const handleLogout = useCallback(() => {
@@ -454,6 +510,39 @@ export default function AdminDashboard({
           <span>Mohan Furnitures</span>
         </div>
         <div className="admin-header-actions">
+          <label
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              fontSize: '0.84rem',
+              fontWeight: '600',
+              background: '#FAF6EE',
+              color: '#241E18',
+              padding: '6px 10px',
+              borderRadius: '8px',
+              border: '1px solid #D8CEBA',
+            }}
+          >
+            <span>Out-of-Stock Display:</span>
+            <select
+              value={outOfStockMode}
+              onChange={(e) => handleOutOfStockModeChange(e.target.value)}
+              style={{
+                padding: '4px 8px',
+                borderRadius: '6px',
+                border: '1px solid #C8BC9F',
+                background: '#FFFFFF',
+                color: '#241E18',
+                fontWeight: '600',
+                cursor: 'pointer',
+              }}
+            >
+              <option value="hide">Hide on Storefront</option>
+              <option value="enquire">Show ? Enquire Now</option>
+              <option value="notify">Show ? Notify Me</option>
+            </select>
+          </label>
           <button type="button" className="refresh-data-btn" onClick={fetchProducts}>
             Refresh
           </button>
@@ -469,6 +558,27 @@ export default function AdminDashboard({
       {catalogError && (
         <div className="admin-login-error" role="alert" style={{ margin: '12px 24px 0' }}>
           {catalogError}
+        </div>
+      )}
+
+      {outOfStockMode === 'notify' && restockAlerts.length > 0 && (
+        <div
+          style={{
+            margin: '12px 24px 0',
+            padding: '12px 16px',
+            borderRadius: '10px',
+            background: '#FFFDF7',
+            border: '1px solid #E2D8C3',
+            fontSize: '0.86rem',
+          }}
+        >
+          <strong>Restock "Notify Me" Requests ({restockAlerts.length}):</strong>{' '}
+          {restockAlerts.slice(0, 6).map((item, idx) => (
+            <span key={`${item.productId || idx}-${item.contact || idx}`}>
+              {idx > 0 ? ' ? ' : ''}
+              {item.productTitle || 'Product'} ({item.contact || 'Customer'})
+            </span>
+          ))}
         </div>
       )}
 
@@ -640,7 +750,24 @@ export default function AdminDashboard({
                         </div>
                         {product.hidden && <span className="product-hidden-badge">Hidden</span>}
                       </td>
-                      <td>{product.category || 'General'}</td>
+                      <td>
+                        <select
+                          aria-label={`Category for ${product.title || product.name}`}
+                          value={product.category || 'General'}
+                          disabled={updatingCategoryId === product.id}
+                          onChange={(e) => handleQuickCategoryChange(product, e.target.value)}
+                          style={{ padding: '5px 8px', borderRadius: '6px', border: '1px solid #d4c8b8', background: '#fff' }}
+                        >
+                          {CATEGORIES.map((cat) => (
+                            <option key={cat} value={cat}>
+                              {cat}
+                            </option>
+                          ))}
+                          {product.category && !CATEGORIES.includes(product.category) && (
+                            <option value={product.category}>{product.category}</option>
+                          )}
+                        </select>
+                      </td>
                       <td>₹{Number(product.price || 0).toLocaleString('en-IN')}</td>
                       <td>
                         <div className="catalog-action-buttons">

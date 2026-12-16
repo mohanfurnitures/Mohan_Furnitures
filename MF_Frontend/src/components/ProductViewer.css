@@ -61,14 +61,15 @@
   display: grid;
   grid-template-columns: minmax(0, 1.1fr) minmax(300px, 0.9fr);
   gap: 32px;
-  align-items: center;
+  align-items: start;
 }
 
 .gallery-column {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
+  align-self: start;
   gap: 14px;
 }
 
