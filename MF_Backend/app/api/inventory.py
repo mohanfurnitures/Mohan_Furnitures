@@ -7,15 +7,12 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.api.zoho_inventory_sync import sync_inventory_to_db
 from app.auth import require_permission
 from app.db import models
 from app.db.database import SessionLocal, get_db
 from app.services.zoho_outbox import enqueue_zoho_event
 from app.services.zoho_outbox_worker import drain_zoho_outbox
-from app.zoho_inventory_sync import (
-    sync_inventory_to_db,
-    sync_zoho_images_to_db,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -254,17 +251,20 @@ async def admin_sync_zoho_items(
     """Admin-triggered Zoho Books item/stock pull (never called on customer traffic)."""
     summary = await sync_inventory_to_db(db, create_missing=req.create_missing)
     return {"status": "success", "summary": summary}
+
+
 @router.post("/zoho/sync-images")
 async def admin_sync_zoho_images(
     db: Session = Depends(get_db),
     _: models.AdminUser = Depends(require_permission("inventory:write")),
 ):
-    """Synchronize Zoho product images without changing inventory data."""
-    summary = await sync_zoho_images_to_db(db)
+    """Synchronize Zoho product images and existing linked items without creating new rows."""
+    summary = await sync_inventory_to_db(db, create_missing=False)
     return {
         "status": "success",
         "summary": summary,
     }
+
 
 @router.get("/zoho/outbox")
 def get_zoho_outbox_status(

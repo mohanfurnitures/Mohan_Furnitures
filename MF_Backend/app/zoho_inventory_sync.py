@@ -1,289 +1,132 @@
 import logging
 from datetime import datetime, timezone
-from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 from sqlalchemy.orm import Session
 
-from app.db.models import Product
+from app.db.models import Product, ProductVariant
 from app.zoho_auth import zoho_client
 
 logger = logging.getLogger(__name__)
 
-STATIC_ZOHO_DIR = Path(__file__).resolve().parent.parent / "static" / "zoho_items"
-Q2 = Decimal("0.01")
-
-IMAGE_SIGNATURES = {
-    "jpeg": lambda data: data.startswith(b"\xff\xd8\xff"),
-    "png": lambda data: data.startswith(b"\x89PNG\r\n\x1a\n"),
-    "webp": lambda data: (
-        len(data) >= 12
-        and data.startswith(b"RIFF")
-        and data[8:12] == b"WEBP"
-    ),
-}
+STATIC_ZOHO_DIR = Path("app/static/zoho_items")
 
 
-def _to_money(value: Any) -> Decimal:
-    """Convert a Zoho price to a two-decimal Decimal safely."""
-    try:
-        return Decimal(
-            str(value if value not in (None, "") else "0")
-        ).quantize(Q2)
-    except (InvalidOperation, TypeError, ValueError):
-        return Decimal("0.00")
-
-
-def _extract_gst_rate(item: Dict[str, Any]) -> Decimal:
-    for preference in item.get("item_tax_preferences") or []:
-        if (
-            preference.get("tax_specification") == "intra"
-            and preference.get("tax_percentage") is not None
-        ):
-            return _to_money(preference["tax_percentage"])
-
-    tax_percentage = item.get("tax_percentage")
-    return (
-        _to_money(tax_percentage)
-        if tax_percentage not in (None, "")
-        else Decimal("0.00")
-    )
-
-
-def _resolve_product_code(
-    sku: Optional[str], zoho_item_id: str
-) -> str:
-    clean_sku = (sku or "").strip()
-    return clean_sku if clean_sku else f"ZOHO-{zoho_item_id}"
-
-
-def _is_zoho_item_active(item: Dict[str, Any]) -> bool:
-    """Return True only when a Zoho Books item is explicitly active and not deleted/archived."""
-    if item.get("is_deleted") is True or item.get("is_archived") is True:
-        return False
-
-    status = str(item.get("status") or "").strip().lower()
-    if status in {"inactive", "deleted", "archived", "void"}:
-        return False
-
-    if status == "active":
-        return True
-
-    if "is_active" in item:
-        return bool(item.get("is_active"))
-
-    return False
+def _extract_gst_rate(item: Dict[str, Any]) -> float:
+    for pref in item.get("item_tax_preferences") or []:
+        if pref.get("tax_specification") == "intra" and pref.get("tax_percentage") is not None:
+            return float(pref["tax_percentage"])
+    tax_pct = item.get("tax_percentage")
+    return float(tax_pct) if tax_pct not in (None, "") else 0.0
 
 
 def _normalize_zoho_item(item: Dict[str, Any]) -> Dict[str, Any]:
-    """Normalize a Zoho item without mutating the database."""
-    zoho_item_id = str(item.get("item_id") or "").strip()
+    zoho_item_id = str(item.get("item_id", "")).strip()
     sku = (item.get("sku") or "").strip() or None
-    product_code = _resolve_product_code(sku, zoho_item_id)
     name = (item.get("name") or "").strip() or f"Item {zoho_item_id}"
-    category = (item.get("category_name") or "").strip() or "General"
-
-    description = (
-        (item.get("description") or "").strip()
-        or f"{name} from Mohan Furnitures catalog."
-    )
-
-    is_active = _is_zoho_item_active(item)
-    item_type = str(item.get("item_type") or "").strip().lower()
-    track_inventory = item.get("track_inventory") is True
+    category_name = (item.get("category_name") or "").strip() or "General"
+    description = (item.get("description") or "").strip() or f"{name} from Mohan Furnitures catalog."
+    status = (item.get("status") or "").lower()
+    item_type = (item.get("item_type") or "").lower()
+    track_inventory = bool(item.get("track_inventory", True))
 
     raw_stock = item.get("available_for_sale_stock")
     if raw_stock is None:
         raw_stock = item.get("available_stock")
     if raw_stock is None:
-        raw_stock = item.get("stock_on_hand", 0)
+        raw_stock = item.get("stock_on_hand", 0.0)
 
-    try:
-        stock_qty = max(0.0, float(raw_stock or 0))
-    except (TypeError, ValueError):
-        stock_qty = 0.0
+    stock_qty = max(0.0, float(raw_stock or 0.0))
+    is_active = status == "active"
 
-    # Zoho Books "rate" is the authoritative selling price.
-    rate = _to_money(item.get("rate"))
+    if not is_active:
+        in_stock = False
+        effective_stock = 0.0
+    elif track_inventory and item_type == "inventory":
+        in_stock = stock_qty > 0
+        effective_stock = stock_qty
+    else:
+        in_stock = True
+        effective_stock = stock_qty
+
+    rate = float(item.get("rate") or item.get("sales_rate") or 0.0)
+    gst_rate = _extract_gst_rate(item)
+    hsn_code = (item.get("hsn_or_sac") or "").strip() or None
 
     image_name = (item.get("image_name") or "").strip()
-    image_type = (
-        (item.get("image_type") or "")
-        .strip()
-        .lower()
-        .lstrip(".")
-    )
-
-    if not image_type and "." in image_name:
+    image_type = (item.get("image_type") or "").strip().lower().lstrip(".")
+    if not image_type and image_name and "." in image_name:
         image_type = image_name.rsplit(".", 1)[1].lower()
-
-    if image_type == "jpg":
+    if image_type not in {"jpg", "jpeg", "png", "webp"}:
         image_type = "jpeg"
-
-    if image_type not in {"jpeg", "png", "webp"}:
-        image_type = "jpeg"
-
-    in_stock = True if not track_inventory else (stock_qty > 0)
-    eligible = is_active and rate > Decimal("0.00")
 
     return {
         "zoho_item_id": zoho_item_id,
         "sku": sku,
-        "product_code": product_code,
         "name": name,
-        "category": category,
+        "category": category_name,
         "description": description,
         "price": rate,
-        "gst_rate": _extract_gst_rate(item),
-        "stock_qty": stock_qty,
+        "gst_rate": gst_rate,
+        "hsn_code": hsn_code,
+        "stock_qty": effective_stock,
         "in_stock": in_stock,
         "is_active": is_active,
-        "item_type": item_type,
-        "track_inventory": track_inventory,
-        "eligible": eligible,
-        "has_image": bool(image_name or item.get("image_document_id")),
+        "has_image": bool(image_name),
         "image_ext": image_type,
         "last_synced_at": datetime.now(timezone.utc),
     }
 
 
-def _detect_image_extension(data: bytes) -> Optional[str]:
-    """Identify an image using its actual binary signature."""
-    for extension, validator in IMAGE_SIGNATURES.items():
-        if validator(data):
-            return extension
-    return None
-
-
-def _is_valid_image_file(path: Path) -> bool:
-    """Check that a cached file is a supported, non-empty image."""
-    try:
-        if not path.is_file() or path.stat().st_size == 0:
-            return False
-        with path.open("rb") as image_file:
-            header = image_file.read(16)
-        return _detect_image_extension(header) is not None
-    except OSError:
-        return False
-
-
-async def download_zoho_item_image(
-    zoho_item_id: str,
-    ext: str = "jpeg",
-) -> Optional[str]:
-    """
-    Download a Zoho item image using authenticated Zoho Books API and return
-    its serving path, or None if unavailable/invalid.
-    """
-    if not zoho_item_id:
-        return None
-
+async def download_zoho_item_image(zoho_item_id: str, ext: str = "jpeg") -> Optional[str]:
+    """Downloads item image from Zoho Books and returns its local /static/... URL."""
     STATIC_ZOHO_DIR.mkdir(parents=True, exist_ok=True)
+    filename = f"{zoho_item_id}.{ext}"
+    file_path = STATIC_ZOHO_DIR / filename
+    static_url = f"/static/zoho_items/{filename}"
 
-    requested_ext = ext.lower().lstrip(".")
-    if requested_ext == "jpg":
-        requested_ext = "jpeg"
-    if requested_ext not in IMAGE_SIGNATURES:
-        requested_ext = "jpeg"
-
-    for candidate_ext in (requested_ext, "jpeg", "png", "webp"):
-        existing = STATIC_ZOHO_DIR / f"{zoho_item_id}.{candidate_ext}"
-        if _is_valid_image_file(existing):
-            actual_ext = _detect_image_extension(existing.read_bytes()[:16])
-            if actual_ext:
-                return f"/static/zoho_items/{existing.name}"
+    if file_path.exists() and file_path.stat().st_size > 0:
+        return static_url
 
     token = await zoho_client.get_access_token()
     url = f"{zoho_client.base_url}/items/{zoho_item_id}/image"
     params = {"organization_id": zoho_client.org_id}
     headers = {"Authorization": f"Zoho-oauthtoken {token}"}
 
-    response: Optional[httpx.Response] = None
+    async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
+        resp = await client.get(url, params=params, headers=headers)
+        content_type = (resp.headers.get("content-type") or "").lower()
+        if resp.status_code != 200 or "application/json" in content_type or not resp.content:
+            return None
 
-    for attempt in range(2):
-        await zoho_client._pace()
-        try:
-            async with httpx.AsyncClient(
-                timeout=45.0,
-                follow_redirects=True,
-            ) as client:
-                response = await client.get(url, params=params, headers=headers)
+        if "png" in content_type:
+            filename = f"{zoho_item_id}.png"
+        elif "webp" in content_type:
+            filename = f"{zoho_item_id}.webp"
+        elif "jpeg" in content_type or "jpg" in content_type:
+            filename = f"{zoho_item_id}.jpeg"
 
-            if response.status_code == 401 and attempt == 0:
-                token = await zoho_client.get_access_token(force_refresh=True)
-                headers["Authorization"] = f"Zoho-oauthtoken {token}"
-                continue
-            break
-        except httpx.RequestError as exc:
-            if attempt == 1:
-                logger.warning(
-                    "Image download failed for Zoho item %s: %s",
-                    zoho_item_id,
-                    exc,
-                )
-                return None
-
-    if response is None or response.status_code != 200:
-        logger.warning(
-            "Zoho image request for %s returned status %s",
-            zoho_item_id,
-            response.status_code if response is not None else "none",
-        )
-        return None
-
-    content_type = (response.headers.get("content-type") or "").lower()
-    if not content_type.startswith("image/") or not response.content:
-        logger.warning(
-            "Invalid image content-type for Zoho item %s: %s",
-            zoho_item_id,
-            content_type,
-        )
-        return None
-
-    actual_ext = _detect_image_extension(response.content)
-    if actual_ext is None:
-        logger.warning(
-            "Image signature validation failed for Zoho item %s",
-            zoho_item_id,
-        )
-        return None
-
-    filename = f"{zoho_item_id}.{actual_ext}"
-    file_path = STATIC_ZOHO_DIR / filename
-    temporary_path = STATIC_ZOHO_DIR / f"{filename}.tmp"
-
-    try:
-        temporary_path.write_bytes(response.content)
-        temporary_path.replace(file_path)
-    except OSError:
-        logger.exception("Could not save Zoho image for item %s", zoho_item_id)
-        if temporary_path.exists():
-            temporary_path.unlink(missing_ok=True)
-        return None
-
-    return f"/static/zoho_items/{filename}"
+        file_path = STATIC_ZOHO_DIR / filename
+        file_path.write_bytes(resp.content)
+        return f"/static/zoho_items/{filename}"
 
 
-async def fetch_all_zoho_items(
-    per_page: int = 200,
-) -> List[Dict[str, Any]]:
-    """Fetch all items across paginated Zoho Books /items responses."""
+async def fetch_all_zoho_items(per_page: int = 200) -> List[Dict[str, Any]]:
     all_items: List[Dict[str, Any]] = []
     page = 1
 
     while True:
-        response = await zoho_client.request(
+        res = await zoho_client.request(
             "GET",
             "/items",
-            params={
-                "page": page,
-                "per_page": per_page,
-            },
+            params={"page": page, "per_page": per_page},
         )
-        all_items.extend(response.get("items") or [])
-        page_context = response.get("page_context") or {}
+        items = res.get("items") or []
+        all_items.extend(items)
+
+        page_context = res.get("page_context") or {}
         if not page_context.get("has_more_page"):
             break
         page += 1
@@ -291,39 +134,48 @@ async def fetch_all_zoho_items(
     return all_items
 
 
-def _find_product_by_zoho_id(
-    db: Session,
-    zoho_item_id: str,
-) -> Optional[Product]:
-    """Match strictly by Zoho item ID."""
-    if not zoho_item_id:
-        return None
-    return db.query(Product).filter(Product.zoho_item_id == zoho_item_id).first()
+def _find_matching_product(
+    db: Session, norm: Dict[str, Any]
+) -> Tuple[Optional[Product], Optional[ProductVariant]]:
+    zoho_id = norm["zoho_item_id"]
+    sku = norm["sku"]
+
+    if hasattr(Product, "zoho_item_id") and zoho_id:
+        product = db.query(Product).filter(Product.zoho_item_id == zoho_id).first()
+        if product:
+            return product, None
+
+    if sku:
+        product = db.query(Product).filter(Product.product_code == sku).first()
+        if product:
+            return product, None
+
+        variant = db.query(ProductVariant).filter(ProductVariant.sku == sku).first()
+        if variant:
+            parent = db.query(Product).filter(Product.id == variant.product_id).first()
+            return parent, variant
+
+    return None, None
 
 
-def _create_product_from_zoho(
-    db: Session,
-    normalized: Dict[str, Any],
-    image_url: Optional[str],
-) -> Product:
-    """Create a product record synced from an active Zoho Books item."""
-    product_code = normalized["product_code"]
-    code_conflict = (
-        db.query(Product).filter(Product.product_code == product_code).first()
-    )
-    if code_conflict:
-        product_code = f"{product_code}-{normalized['zoho_item_id'][-6:]}"
+def _create_product_from_zoho(db: Session, norm: Dict[str, Any], image_url: Optional[str]) -> Product:
+    base_code = norm["sku"] or f"ZOHO-{norm['zoho_item_id']}"
+    product_code = base_code
+    synced_stock_qty = int(norm["stock_qty"])
+
+    if db.query(Product).filter(Product.product_code == product_code).first():
+        product_code = f"{base_code}-{norm['zoho_item_id'][-6:]}"
 
     product = Product(
-        zoho_item_id=normalized["zoho_item_id"],
+        zoho_item_id=norm["zoho_item_id"],
         product_code=product_code,
-        title=normalized["name"],
-        category=normalized["category"],
-        price=normalized["price"],
-        description=normalized["description"],
+        title=norm["name"],
+        category=norm["category"],
+        price=norm["price"],
+        description=norm["description"],
         image_url=image_url,
-        in_stock=normalized["in_stock"],
-        hidden=False,
+        in_stock=norm["in_stock"],
+        stock_quantity=synced_stock_qty,
         view_images=[image_url] if image_url else [],
         open_door_image=None,
     )
@@ -332,190 +184,83 @@ def _create_product_from_zoho(
     return product
 
 
-async def sync_zoho_images_to_db(
-    db: Session,
-) -> Dict[str, Any]:
-    """Synchronize Zoho item images for active products without altering other fields."""
+async def sync_inventory_to_db(db: Session, create_missing: bool = True) -> Dict[str, Any]:
+    """Links existing products, updates stock/price, and creates new products from Zoho Books."""
     zoho_items = await fetch_all_zoho_items()
-
-    updated_count = 0
-    images_downloaded_count = 0
-    images_reused_count = 0
-    missing_metadata_count = 0
-    download_failed_count = 0
-    unmatched_products_count = 0
-    skipped_ineligible_count = 0
-
-    try:
-        for raw_item in zoho_items:
-            normalized = _normalize_zoho_item(raw_item)
-            zoho_item_id = normalized["zoho_item_id"]
-            if not zoho_item_id:
-                continue
-
-            if not normalized["eligible"]:
-                skipped_ineligible_count += 1
-                continue
-
-            product = _find_product_by_zoho_id(db, zoho_item_id)
-            if product is None:
-                unmatched_products_count += 1
-                continue
-
-            if not normalized["has_image"]:
-                product.image_url = None
-                product.view_images = []
-                updated_count += 1
-                missing_metadata_count += 1
-                continue
-
-            was_cached = any(
-                _is_valid_image_file(
-                    STATIC_ZOHO_DIR / f"{zoho_item_id}.{candidate_ext}"
-                )
-                for candidate_ext in (
-                    normalized["image_ext"],
-                    "jpeg",
-                    "png",
-                    "webp",
-                )
-            )
-
-            image_url = await download_zoho_item_image(
-                zoho_item_id,
-                normalized["image_ext"],
-            )
-            if not image_url:
-                download_failed_count += 1
-                logger.warning("Image sync skipped for Zoho item %s", zoho_item_id)
-                continue
-
-            product.image_url = image_url
-            product.view_images = [image_url]
-            updated_count += 1
-            if was_cached:
-                images_reused_count += 1
-            else:
-                images_downloaded_count += 1
-
-        db.commit()
-    except Exception:
-        db.rollback()
-        logger.exception("Zoho image-only sync failed; rolled back")
-        raise
-
-    return {
-        "total_zoho_items": len(zoho_items),
-        "eligible_items_processed": updated_count + unmatched_products_count,
-        "products_image_fields_updated": updated_count,
-        "images_downloaded": images_downloaded_count,
-        "images_reused": images_reused_count,
-        "missing_zoho_image_metadata": missing_metadata_count,
-        "image_download_failures": download_failed_count,
-        "unmatched_database_products": unmatched_products_count,
-        "skipped_ineligible": skipped_ineligible_count,
-        "synced_at": datetime.now(timezone.utc).isoformat(),
-    }
-
-
-async def sync_inventory_to_db(
-    db: Session,
-    create_missing: bool = True,
-) -> Dict[str, Any]:
-    """Synchronize active Zoho Books items into the database as the catalog source."""
-    zoho_items = await fetch_all_zoho_items()
-
+    linked_or_updated_count = 0
     created_count = 0
-    updated_count = 0
-    hidden_count = 0
-    skipped_zero_price_count = 0
-    skipped_ineligible_count = 0
-    images_synced_count = 0
+    images_downloaded_count = 0
     out_of_stock_count = 0
 
-    try:
-        for raw_item in zoho_items:
-            normalized = _normalize_zoho_item(raw_item)
-            zoho_item_id = normalized["zoho_item_id"]
-            if not zoho_item_id:
+    for raw_item in zoho_items:
+        norm = _normalize_zoho_item(raw_item)
+        if not norm["zoho_item_id"]:
+            continue
+
+        product, variant = _find_matching_product(db, norm)
+        synced_stock_qty = int(norm["stock_qty"])
+
+        img_url: Optional[str] = None
+        if norm["has_image"]:
+            img_url = await download_zoho_item_image(norm["zoho_item_id"], norm["image_ext"])
+            if img_url:
+                images_downloaded_count += 1
+
+        if not product and not variant:
+            if not create_missing:
                 continue
+            _create_product_from_zoho(db, norm, img_url)
+            created_count += 1
+        else:
+            if product:
+                if hasattr(product, "zoho_item_id"):
+                    product.zoho_item_id = norm["zoho_item_id"]
+                if norm["price"] > 0:
+                    product.price = norm["price"]
+                product.stock_quantity = synced_stock_qty
+                product.in_stock = norm["in_stock"]
+                if img_url:
+                    product.image_url = img_url
+                    if not product.view_images:
+                        product.view_images = [img_url]
 
-            existing_product = _find_product_by_zoho_id(db, zoho_item_id)
-
-            if not normalized["eligible"]:
-                if normalized["is_active"] and normalized["price"] <= Decimal("0.00"):
-                    skipped_zero_price_count += 1
-                else:
-                    skipped_ineligible_count += 1
-
-                if existing_product and not existing_product.hidden:
-                    existing_product.hidden = True
-                    hidden_count += 1
-                continue
-
-            if existing_product is None and not create_missing:
-                continue
-
-            image_url: Optional[str] = None
-            if normalized["has_image"]:
-                image_url = await download_zoho_item_image(
-                    zoho_item_id,
-                    normalized["image_ext"],
-                )
-                if image_url:
-                    images_synced_count += 1
-
-            if existing_product is None:
-                _create_product_from_zoho(db, normalized, image_url)
-                created_count += 1
-            else:
-                existing_product.zoho_item_id = zoho_item_id
-                code_conflict = (
-                    db.query(Product)
-                    .filter(
-                        Product.product_code == normalized["product_code"],
-                        Product.id != existing_product.id,
+            if variant:
+                variant.stock_quantity = synced_stock_qty
+                if norm["price"] > 0:
+                    variant.price = norm["price"]
+                if product:
+                    any_in_stock = (
+                        db.query(ProductVariant)
+                        .filter(
+                            ProductVariant.product_id == product.id,
+                            ProductVariant.stock_quantity > 0,
+                        )
+                        .first()
+                        is not None
                     )
-                    .first()
-                )
-                if not code_conflict:
-                    existing_product.product_code = normalized["product_code"]
+                    if not any_in_stock:
+                        product.in_stock = norm["in_stock"]
 
-                existing_product.title = normalized["name"]
-                existing_product.category = normalized["category"]
-                existing_product.price = normalized["price"]
-                existing_product.description = normalized["description"]
-                existing_product.in_stock = normalized["in_stock"]
-                existing_product.hidden = False
-                existing_product.image_url = image_url
-                existing_product.view_images = [image_url] if image_url else []
-                updated_count += 1
+            linked_or_updated_count += 1
 
-            if not normalized["in_stock"]:
-                out_of_stock_count += 1
+        if not norm["in_stock"]:
+            out_of_stock_count += 1
 
-        db.commit()
-    except Exception:
-        db.rollback()
-        logger.exception("Zoho catalogue sync failed; rolled back")
-        raise
+    db.commit()
 
-    return {
+    summary = {
         "total_zoho_items": len(zoho_items),
+        "updated_existing": linked_or_updated_count,
         "created_new": created_count,
-        "updated_existing": updated_count,
-        "hidden_existing": hidden_count,
-        "skipped_ineligible": skipped_ineligible_count,
-        "skipped_zero_price": skipped_zero_price_count,
-        "images_synced": images_synced_count,
+        "images_synced": images_downloaded_count,
         "out_of_stock": out_of_stock_count,
         "synced_at": datetime.now(timezone.utc).isoformat(),
     }
+    logger.info("Zoho inventory sync complete: %s", summary)
+    return summary
 
 
-async def get_live_item_stock(
-    zoho_item_id: str,
-) -> Dict[str, Any]:
-    response = await zoho_client.request("GET", f"/items/{zoho_item_id}")
-    item = response.get("item") or {}
+async def get_live_item_stock(zoho_item_id: str) -> Dict[str, Any]:
+    res = await zoho_client.request("GET", f"/items/{zoho_item_id}")
+    item = res.get("item") or {}
     return _normalize_zoho_item(item)
