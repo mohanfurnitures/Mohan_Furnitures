@@ -1,0 +1,66 @@
+{
+  "showroom": {
+    "name": "Mohan Furnitures",
+    "address": "43, Arcot Rd, Virugambakkam, Chennai 600092",
+    "pincode": "600092"
+  },
+  "pickupEnabled": true,
+  "pickupLabel": "Free Showroom Pickup (43, Arcot Rd, Virugambakkam, Chennai 600092)",
+  "zones": [
+    {
+      "id": "zone-a",
+      "name": "Zone A (0-5 km)",
+      "minKm": 0,
+      "maxKm": 5,
+      "charges": {
+        "small": 250,
+        "medium": 450,
+        "large": 700
+      }
+    },
+    {
+      "id": "zone-b",
+      "name": "Zone B (5-10 km)",
+      "minKm": 5,
+      "maxKm": 10,
+      "charges": {
+        "small": 350,
+        "medium": 600,
+        "large": 900
+      }
+    },
+    {
+      "id": "zone-c",
+      "name": "Zone C (10-20 km)",
+      "minKm": 10,
+      "maxKm": 20,
+      "charges": {
+        "small": 500,
+        "medium": 850,
+        "large": 1250
+      }
+    },
+    {
+      "id": "zone-d",
+      "name": "Zone D (20-35 km)",
+      "minKm": 20,
+      "maxKm": 35,
+      "charges": {
+        "small": 750,
+        "medium": 1150,
+        "large": 1650
+      }
+    }
+  ],
+  "freeDelivery": {
+    "enabled": false,
+    "minSubtotal": 0,
+    "allowedZoneIds": [],
+    "reason": "Complimentary delivery"
+  },
+  "handlingTerms": {
+    "unloading": "Standard Porter ground-floor / doorstep unloading included.",
+    "upperFloor": "Upper-floor manual carry (without service lift) is chargeable separately based on floor count and item size.",
+    "installation": "Basic assembly/installation for beds, wardrobes, and mandirs is coordinated post-delivery by our team."
+  }
+}
