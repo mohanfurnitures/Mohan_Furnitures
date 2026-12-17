@@ -1,9 +1,22 @@
+import DeliverySettingsPanel from './DeliverySettingsPanel';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { API_BASE_URL } from '../api/axios';
 import './AdminDashboard.css';
 
 const API_BASE = API_BASE_URL.replace(/\/+$/, '');
 const AUTH_EXPIRED_MESSAGE = 'Session expired. Please sign in again.';
+
+const CATEGORIES = [
+  'Pooja Mandir',
+  'Sofas',
+  'Dining Tables',
+  'Wardrobes',
+  'Cots & Beds',
+  'Dressing Tables',
+  'Office Furniture',
+  'Conch & Chakra',
+  'General',
+];
 
 const INITIAL_FORM = {
   title: '',
@@ -23,6 +36,10 @@ export default function AdminDashboard({
 }) {
   const [authToken, setAuthToken] = useState(
     () => token || localStorage.getItem('admin_token') || localStorage.getItem('token') || '',
+  );
+  const authHeaders = useCallback(
+    () => (authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+    [authToken],
   );
   const [loginUsername, setLoginUsername] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
@@ -539,8 +556,8 @@ export default function AdminDashboard({
               }}
             >
               <option value="hide">Hide on Storefront</option>
-              <option value="enquire">Show ? Enquire Now</option>
-              <option value="notify">Show ? Notify Me</option>
+              <option value="enquire">Show &mdash; Enquire Now</option>
+              <option value="notify">Show &mdash; Notify Me</option>
             </select>
           </label>
           <button type="button" className="refresh-data-btn" onClick={fetchProducts}>
@@ -575,7 +592,7 @@ export default function AdminDashboard({
           <strong>Restock "Notify Me" Requests ({restockAlerts.length}):</strong>{' '}
           {restockAlerts.slice(0, 6).map((item, idx) => (
             <span key={`${item.productId || idx}-${item.contact || idx}`}>
-              {idx > 0 ? ' ? ' : ''}
+              {idx > 0 ? ' | ' : ''}
               {item.productTitle || 'Product'} ({item.contact || 'Customer'})
             </span>
           ))}
@@ -811,6 +828,7 @@ export default function AdminDashboard({
             </table>
           )}
         </section>
+        <DeliverySettingsPanel products={products} />
       </div>
     </div>
   );

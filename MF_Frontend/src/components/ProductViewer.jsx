@@ -1,3 +1,4 @@
+import DeliveryChecker from './DeliveryChecker';
 import React, { useEffect, useRef, useState } from 'react';
 import './ProductViewer.css';
 
@@ -224,13 +225,9 @@ export default function ProductViewer({
   const startXRef = useRef(0);
   const didSwipeRef = useRef(false);
 
-  // Interactive, Variant & Customisation States
   const [isChairPulledOut, setIsChairPulledOut] = useState(false);
   const [selectedFinish, setSelectedFinish] = useState(finishes[0] || 'Natural');
   const [selectedVariant, setSelectedVariant] = useState(variants[0] || null);
-  const [showCustomModal, setShowCustomModal] = useState(false);
-  const [customNote, setCustomNote] = useState('');
-  const [customSubmitted, setCustomSubmitted] = useState(false);
 
   useEffect(() => {
     const nextFinishes = extractFinishes(product);
@@ -239,9 +236,6 @@ export default function ProductViewer({
     setSelectedVariant(
       Array.isArray(product?.variants) && product.variants.length > 0 ? product.variants[0] : null
     );
-    setShowCustomModal(false);
-    setCustomNote('');
-    setCustomSubmitted(false);
   }, [product]);
 
   // Slide Navigation
@@ -316,13 +310,12 @@ export default function ProductViewer({
         });
       }
       if (e.key === 'Escape') {
-        if (showCustomModal) setShowCustomModal(false);
-        else onClose();
+        onClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [galleryImages.length, onClose, product, is360Mode, mediaTab, showCustomModal]);
+  }, [onClose]);
 
   const handlePointerDown = (e) => {
     if (mediaTab !== 'photos' || isZoomed || (e.target instanceof Element && e.target.closest('button'))) return;
@@ -365,8 +358,9 @@ export default function ProductViewer({
   const handleImageMouseMove = (e) => {
     if (is360Mode || mediaTab !== 'photos') return;
     const { left, top, width, height } = e.currentTarget.getBoundingClientRect();
-    const x = ((e.clientX - left) / width) * 100;
-    const y = ((e.clientY - top) / height) * 100;
+    if (!width || !height) return;
+    const x = Math.max(0, Math.min(100, ((e.clientX - left) / width) * 100));
+    const y = Math.max(0, Math.min(100, ((e.clientY - top) / height) * 100));
     setZoomPos({ x, y });
   };
 
@@ -470,18 +464,6 @@ export default function ProductViewer({
     onClose();
   };
 
-  const handleCustomEnquirySubmit = (e) => {
-    e.preventDefault();
-    const summary = `Hello Mohan Furnitures, I would like a customisation enquiry for "${productTitle}" (SKU: ${displaySku}, Finish: ${selectedFinish}).${
-      customNote.trim() ? ` Requirements: ${customNote.trim()}` : ''
-    }`;
-    setCustomSubmitted(true);
-    window.open(
-      `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(summary)}`,
-      '_blank',
-      'noopener,noreferrer'
-    );
-  };
 
   return (
     <div className="viewer-overlay" onClick={onClose}>
@@ -704,7 +686,7 @@ export default function ProductViewer({
                   color: '#6b6257',
                 }}
               >
-                {rawOfferPrice > 0 ? 'Offer base' : 'Base price'}: {formatWholeINR(activeBasePrice)} + {GST_RATE}% GST ({formatINR(derivedGstInclusivePrice)}) rounded to 999
+                {rawOfferPrice > 0 ? 'Offer base' : 'Base price'}: {formatWholeINR(activeBasePrice)} + {GST_RATE}% GST ({formatINR(derivedGstInclusivePrice)}) rounded to 999 ? Incl. of GST ? Excl. of delivery charges
               </div>
 
               {savingsAmount > 0 && (
@@ -819,6 +801,11 @@ export default function ProductViewer({
               </div>
             )}
 
+                        <DeliveryChecker
+              items={[{ product, quantity: 1 }]}
+              orderSubtotal={activeBasePrice}
+            />
+
             {/* Primary Actions: Add to Cart + Buy Now (or Enquire Now / Notify Me when Out of Stock) */}
             {isOutOfStock && resolvedOosMode === 'enquire' ? (
               <button
@@ -884,8 +871,7 @@ export default function ProductViewer({
               </div>
             )}
 
-            {/* Secondary Actions: Wishlist + Customisation Enquiry + Share Link */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '10px', marginTop: '10px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px', marginTop: '10px' }}>
               <button
                 type="button"
                 className="finish-pill"
@@ -899,11 +885,8 @@ export default function ProductViewer({
                 className="finish-pill"
                 style={{ width: '100%', fontWeight: 600, whiteSpace: 'nowrap', fontSize: '0.82rem', padding: '9px 10px' }}
                 onClick={() => {
-                  setCustomSubmitted(false);
-                  setShowCustomModal((prev) => !prev);
                 }}
               >
-                ✨ Customisation Enquiry
               </button>
               <button
                 type="button"
@@ -929,66 +912,6 @@ export default function ProductViewer({
               </button>
             </div>
 
-            {showCustomModal && (
-              <form
-                onSubmit={handleCustomEnquirySubmit}
-                style={{
-                  marginTop: '12px',
-                  padding: '12px',
-                  borderRadius: '8px',
-                  background: '#f7f4ec',
-                  border: '1px solid #dfd6c3',
-                }}
-              >
-                <label
-                  style={{
-                    display: 'block',
-                    fontSize: '0.8rem',
-                    fontWeight: 700,
-                    color: '#392d23',
-                    marginBottom: '6px',
-                  }}
-                >
-                  Custom Size, Wood Polish or Carving Notes
-                </label>
-                <textarea
-                  rows="2"
-                  placeholder="e.g. Need 42 in width with brass bell fittings..."
-                  value={customNote}
-                  onChange={(e) => setCustomNote(e.target.value)}
-                  style={{
-                    width: '100%',
-                    boxSizing: 'border-box',
-                    padding: '8px',
-                    borderRadius: '6px',
-                    border: '1px solid #d5c9b8',
-                    fontSize: '0.84rem',
-                    marginBottom: '8px',
-                  }}
-                />
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-                  <button
-                    type="button"
-                    className="finish-pill"
-                    onClick={() => setShowCustomModal(false)}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="add-to-cart-btn"
-                    style={{ width: 'auto', minHeight: '34px', padding: '0 14px', marginTop: 0, fontSize: '0.82rem' }}
-                  >
-                    Send on WhatsApp
-                  </button>
-                </div>
-                {customSubmitted && (
-                  <p style={{ margin: '6px 0 0', fontSize: '0.76rem', color: '#2b6e3e', fontWeight: 600 }}>
-                    Opened WhatsApp enquiry with your customisation notes.
-                  </p>
-                )}
-              </form>
-            )}
 
             <div className="craft-badge">
               <span>70+ years of teak craftsmanship • Virugambakkam, Chennai</span>

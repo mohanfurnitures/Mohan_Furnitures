@@ -35,6 +35,7 @@ from app.api.orders import router as orders_router
 from app.api.reports import router as reports_router
 from app.api.variants import router as variants_router
 from app.api.visitor import router as visitor_router
+from app.api.delivery_config import router as delivery_config_router
 
 
 def round_to_999(amount: Decimal) -> Decimal:
@@ -231,6 +232,7 @@ app.include_router(inventory_router)
 app.include_router(orders_router)
 app.include_router(customers_router)
 app.include_router(visitor_router)
+app.include_router(delivery_config_router)
 app.include_router(reports_router)
 
 

@@ -1,3 +1,9 @@
+import DeliveryChecker from './DeliveryChecker';
+import {
+  calculateDeliveryQuote,
+  getOrderVehicleSize,
+  loadDeliveryConfig,
+} from '../utils/deliveryConfig';
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import API from '../api/axios';
 import logoImg from '../assets/MohanFurnituresLogoV2.png';
@@ -696,7 +702,27 @@ export default function Storefront() {
     0
   );
   const cartGst = Math.round(((cartTotal * GST_RATE) / 100 + Number.EPSILON) * 100) / 100;
-  const rawGrandTotal = Math.round((cartTotal + cartGst + Number.EPSILON) * 100) / 100;
+  const deliveryConfig = loadDeliveryConfig();
+  const orderVehicleSize = getOrderVehicleSize(cart, deliveryConfig);
+  const savedPin = (() => {
+    try {
+      return localStorage.getItem('mf_last_pincode') || '';
+    } catch {
+      return '';
+    }
+  })();
+  const orderDeliveryQuote = calculateDeliveryQuote({
+    pincode: savedPin,
+    items: cart,
+    orderSubtotal: cartTotal,
+    fulfillment: 'delivery',
+    config: deliveryConfig,
+  });
+  const orderDeliveryFee =
+    orderDeliveryQuote?.serviceable && Number.isFinite(Number(orderDeliveryQuote.charge))
+      ? Number(orderDeliveryQuote.charge)
+      : 0;
+  const rawGrandTotal = Math.round((cartTotal + cartGst + orderDeliveryFee + Number.EPSILON) * 100) / 100;
   const cartGrandTotal = roundTo999(rawGrandTotal);
   const cartRoundOff =
     cartGrandTotal > 0
@@ -1745,6 +1771,8 @@ export default function Storefront() {
               maxWidth: '420px',
               background: '#FFFFFF',
               height: '100%',
+              maxHeight: '100vh',
+              minHeight: 0,
               display: 'flex',
               flexDirection: 'column',
               boxShadow: '-5px 0 30px rgba(0,0,0,0.1)',
@@ -1771,7 +1799,7 @@ export default function Storefront() {
               </button>
             </div>
 
-            <div style={{ flex: 1, overflowY: 'auto', padding: '20px 25px' }}>
+            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '20px 25px', WebkitOverflowScrolling: 'touch' }}>
               {cart.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '60px 20px', color: 'var(--mf-muted)' }}>
                   <p style={{ fontSize: '1.1rem', marginBottom: '10px' }}>Your cart is empty.</p>
@@ -1882,6 +1910,14 @@ export default function Storefront() {
                   <span>GST ({GST_RATE}%):</span>
                   <span>{formatINR(cartGst)}</span>
                 </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', fontSize: '0.9rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '10px', marginBottom: '8px', fontSize: '0.9rem' }}>
+                  <span style={{ color: '#2B2118' }}>Order Delivery ({orderDeliveryQuote?.serviceable ? orderDeliveryQuote.zone.name : 'PIN / Pickup'} &middot; {orderVehicleSize ? orderVehicleSize.charAt(0).toUpperCase() + orderVehicleSize.slice(1) : 'Standard'})</span>
+                  <span style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{orderDeliveryQuote?.isFree ? 'FREE' : formatINR(orderDeliveryFee)}</span>
+                </div>
+                  <span>{orderDeliveryQuote?.isFree ? 'FREE' : formatINR(orderDeliveryFee)}</span>
+                </div>
+                <DeliveryChecker items={cart} orderSubtotal={cartTotal} compact />
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px', fontSize: '0.85rem', color: 'var(--mf-muted)' }}>
                   <span>Round Off:</span>
                   <span>
