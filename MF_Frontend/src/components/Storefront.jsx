@@ -1252,7 +1252,7 @@ export default function Storefront() {
                   className="mf-section-title"
                   style={{ margin: '0 0 6px 0', fontSize: '1.42rem', color: '#241910' }}
                 >
-                  Conch & Chakra ? Exclusive India Dealer
+                  Conch & Chakra &mdash; Exclusive India Dealer
                 </h2>
                 <p style={{ margin: 0, fontSize: '0.92rem', color: '#3E3125', lineHeight: 1.58 }}>
                   Mohan Furnitures is the <strong>sole authorized & exclusive dealer in India</strong> for{' '}
