@@ -4,15 +4,9 @@ import './AdminDashboard.css';
 
 const API_BASE = API_BASE_URL.replace(/\/+$/, '');
 const AUTH_EXPIRED_MESSAGE = 'Session expired. Please sign in again.';
-{!isAdminOnly && (
-  <button
-    type="button"
-    className="cancel-edit-btn"
-    onClick={onSwitchToStorefront}
-  >
-    ← Back to Storefront
-  </button>
-)}
+const isAdminOnly =
+  String(import.meta.env.VITE_ADMIN_ONLY || '').toLowerCase() === 'true';
+
 const INITIAL_FORM = {
   title: '',
   product_code: '',
@@ -37,6 +31,26 @@ const parseFinishList = (raw) =>
     .map((s) => s.trim())
     .filter(Boolean);
 
+function extractResetTokenFromHash() {
+  const rawHash = window.location.hash || '';
+  const queryIndex = rawHash.indexOf('?');
+  if (queryIndex === -1) return '';
+  const params = new URLSearchParams(rawHash.slice(queryIndex + 1));
+  return (params.get('reset_token') || '').trim();
+}
+
+function clearResetTokenFromHash() {
+  const rawHash = window.location.hash || '';
+  const queryIndex = rawHash.indexOf('?');
+  if (queryIndex === -1) return;
+  const baseHash = rawHash.slice(0, queryIndex) || '#admin';
+  const params = new URLSearchParams(rawHash.slice(queryIndex + 1));
+  params.delete('reset_token');
+  const nextQuery = params.toString();
+  const nextHash = nextQuery ? `${baseHash}?${nextQuery}` : baseHash;
+  window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${nextHash}`);
+}
+
 export default function AdminDashboard({
   token,
   onLoginSuccess,
@@ -51,6 +65,20 @@ export default function AdminDashboard({
   const [loginError, setLoginError] = useState('');
   const [catalogError, setCatalogError] = useState('');
   const [loggingIn, setLoggingIn] = useState(false);
+
+  // Recovery flow state: 'login' | 'forgot-username' | 'forgot-password' | 'reset-password'
+  const [authView, setAuthView] = useState(() =>
+    extractResetTokenFromHash() ? 'reset-password' : 'login',
+  );
+  const [recoveryEmail, setRecoveryEmail] = useState('');
+  const [recoveryIdentifier, setRecoveryIdentifier] = useState('');
+  const [resetToken, setResetToken] = useState(() => extractResetTokenFromHash());
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [recoveryStatus, setRecoveryStatus] = useState('');
+  const [recoveryError, setRecoveryError] = useState('');
+  const [recoverySubmitting, setRecoverySubmitting] = useState(false);
+
   const [products, setProducts] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [formData, setFormData] = useState(INITIAL_FORM);
@@ -61,6 +89,27 @@ export default function AdminDashboard({
   const [editingProductId, setEditingProductId] = useState(null);
   const [togglingHiddenId, setTogglingHiddenId] = useState(null);
   const previewUrls = useRef(new Set());
+
+  useEffect(() => {
+    const syncResetToken = () => {
+      const tokenFromHash = extractResetTokenFromHash();
+      if (tokenFromHash) {
+        setResetToken(tokenFromHash);
+        setAuthView('reset-password');
+        setRecoveryError('');
+        setRecoveryStatus('');
+      }
+    };
+    window.addEventListener('hashchange', syncResetToken);
+    return () => window.removeEventListener('hashchange', syncResetToken);
+  }, []);
+
+  const switchAuthView = (nextView) => {
+    setAuthView(nextView);
+    setLoginError('');
+    setRecoveryError('');
+    setRecoveryStatus('');
+  };
 
   const handleLogout = useCallback(() => {
     localStorage.removeItem('admin_token');
@@ -126,6 +175,99 @@ export default function AdminDashboard({
       setLoginError(err.message || 'Login failed');
     } finally {
       setLoggingIn(false);
+    }
+  };
+
+  const handleForgotUsername = async (e) => {
+    e.preventDefault();
+    setRecoverySubmitting(true);
+    setRecoveryError('');
+    setRecoveryStatus('');
+    try {
+      const res = await fetch(`${API_BASE}/api/auth/forgot-username`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: recoveryEmail.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || 'Unable to process username reminder.');
+      }
+      setRecoveryStatus(
+        data.message || 'If an account matches that email, a username reminder has been sent.',
+      );
+    } catch (err) {
+      setRecoveryError(err.message || 'Unable to process username reminder.');
+    } finally {
+      setRecoverySubmitting(false);
+    }
+  };
+
+  const handleForgotPassword = async (e) => {
+    e.preventDefault();
+    setRecoverySubmitting(true);
+    setRecoveryError('');
+    setRecoveryStatus('');
+    try {
+      const res = await fetch(`${API_BASE}/api/auth/forgot-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: recoveryIdentifier.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || 'Unable to send password reset link.');
+      }
+      setRecoveryStatus(
+        data.message || 'If an account matches, a password reset link has been sent.',
+      );
+    } catch (err) {
+      setRecoveryError(err.message || 'Unable to send password reset link.');
+    } finally {
+      setRecoverySubmitting(false);
+    }
+  };
+
+  const handleResetPassword = async (e) => {
+    e.preventDefault();
+    setRecoveryError('');
+    setRecoveryStatus('');
+
+    if (newPassword.length < 10) {
+      setRecoveryError('New password must be at least 10 characters.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setRecoveryError('Passwords do not match.');
+      return;
+    }
+
+    setRecoverySubmitting(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/auth/reset-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          token: resetToken.trim(),
+          new_password: newPassword,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || 'Invalid or expired reset token.');
+      }
+
+      clearResetTokenFromHash();
+      setResetToken('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setLoginPassword('');
+      setAuthView('login');
+      setRecoveryStatus(data.message || 'Password updated. You can now sign in.');
+    } catch (err) {
+      setRecoveryError(err.message || 'Failed to reset password.');
+    } finally {
+      setRecoverySubmitting(false);
     }
   };
 
@@ -425,7 +567,6 @@ export default function AdminDashboard({
           if (item.type === 'new' && item.file) payload.append('images', item.file);
         });
 
-        // If backend POST /api/products doesn't accept multipart videos directly, upload via /api/upload first
         const uploadedNewVideos = [];
         for (const vid of videoItems) {
           if (vid.type === 'new' && vid.file) {
@@ -543,43 +684,189 @@ export default function AdminDashboard({
         <div className="admin-login-card">
           <div className="admin-login-header">
             <span className="admin-login-kicker">MOHAN FURNITURES</span>
-            <h2>Admin Sign In</h2>
-            <p>Sign in to manage catalog products, visibility, and photos.</p>
+            {authView === 'login' && (
+              <>
+                <h2>Admin Sign In</h2>
+                <p>Sign in to manage catalog products, visibility, and photos.</p>
+              </>
+            )}
+            {authView === 'forgot-password' && (
+              <>
+                <h2>Forgot Password</h2>
+                <p>Enter your admin username or email to receive a reset link.</p>
+              </>
+            )}
+            {authView === 'forgot-username' && (
+              <>
+                <h2>Forgot Username</h2>
+                <p>Enter your registered admin email to receive your username.</p>
+              </>
+            )}
+            {authView === 'reset-password' && (
+              <>
+                <h2>Reset Password</h2>
+                <p>Set a new password for your admin account.</p>
+              </>
+            )}
           </div>
 
-          <form onSubmit={handleAdminLogin} className="original-admin-form">
-            <label>Admin Username</label>
-            <input
-              type="text"
-              value={loginUsername}
-              onChange={(e) => setLoginUsername(e.target.value)}
-              autoComplete="username"
-              required
-            />
+          {authView === 'login' && (
+            <form onSubmit={handleAdminLogin} className="original-admin-form">
+              <label>Admin Username</label>
+              <input
+                type="text"
+                value={loginUsername}
+                onChange={(e) => setLoginUsername(e.target.value)}
+                autoComplete="username"
+                required
+              />
 
-            <label>Password</label>
-            <input
-              type="password"
-              value={loginPassword}
-              onChange={(e) => setLoginPassword(e.target.value)}
-              autoComplete="current-password"
-              required
-            />
+              <label>Password</label>
+              <input
+                type="password"
+                value={loginPassword}
+                onChange={(e) => setLoginPassword(e.target.value)}
+                autoComplete="current-password"
+                required
+              />
 
-            {loginError && <p className="admin-login-error">{loginError}</p>}
+              <div className="admin-auth-links" style={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
+                <button
+                  type="button"
+                  className="admin-link-btn"
+                  onClick={() => switchAuthView('forgot-username')}
+                >
+                  Forgot username?
+                </button>
+                <button
+                  type="button"
+                  className="admin-link-btn"
+                  onClick={() => switchAuthView('forgot-password')}
+                >
+                  Forgot password?
+                </button>
+              </div>
 
-            <button type="submit" className="upload-submit-btn" disabled={loggingIn}>
-              {loggingIn ? 'Signing in...' : 'Sign In'}
-            </button>
+              {recoveryStatus && <p className="admin-login-status">{recoveryStatus}</p>}
+              {loginError && <p className="admin-login-error">{loginError}</p>}
 
-            <button
-              type="button"
-              className="cancel-edit-btn"
-              onClick={onSwitchToStorefront}
-            >
-              ← Back to Storefront
-            </button>
-          </form>
+              <button type="submit" className="upload-submit-btn" disabled={loggingIn}>
+                {loggingIn ? 'Signing in...' : 'Sign In'}
+              </button>
+
+              {!isAdminOnly && (
+                <button
+                  type="button"
+                  className="cancel-edit-btn"
+                  onClick={onSwitchToStorefront}
+                >
+                  ← Back to Storefront
+                </button>
+              )}
+            </form>
+          )}
+
+          {authView === 'forgot-password' && (
+            <form onSubmit={handleForgotPassword} className="original-admin-form">
+              <label>Username or Email</label>
+              <input
+                type="text"
+                value={recoveryIdentifier}
+                onChange={(e) => setRecoveryIdentifier(e.target.value)}
+                placeholder="admin or admin@mohanfurnitures.com"
+                required
+              />
+
+              {recoveryStatus && <p className="admin-login-status">{recoveryStatus}</p>}
+              {recoveryError && <p className="admin-login-error">{recoveryError}</p>}
+
+              <button type="submit" className="upload-submit-btn" disabled={recoverySubmitting}>
+                {recoverySubmitting ? 'Sending...' : 'Send Reset Link'}
+              </button>
+
+              <button
+                type="button"
+                className="cancel-edit-btn"
+                onClick={() => switchAuthView('login')}
+              >
+                ← Back to Sign In
+              </button>
+            </form>
+          )}
+
+          {authView === 'forgot-username' && (
+            <form onSubmit={handleForgotUsername} className="original-admin-form">
+              <label>Registered Email</label>
+              <input
+                type="email"
+                value={recoveryEmail}
+                onChange={(e) => setRecoveryEmail(e.target.value)}
+                placeholder="admin@mohanfurnitures.com"
+                required
+              />
+
+              {recoveryStatus && <p className="admin-login-status">{recoveryStatus}</p>}
+              {recoveryError && <p className="admin-login-error">{recoveryError}</p>}
+
+              <button type="submit" className="upload-submit-btn" disabled={recoverySubmitting}>
+                {recoverySubmitting ? 'Sending...' : 'Send Username Reminder'}
+              </button>
+
+              <button
+                type="button"
+                className="cancel-edit-btn"
+                onClick={() => switchAuthView('login')}
+              >
+                ← Back to Sign In
+              </button>
+            </form>
+          )}
+
+          {authView === 'reset-password' && (
+            <form onSubmit={handleResetPassword} className="original-admin-form">
+              <label>Reset Token</label>
+              <input
+                type="text"
+                value={resetToken}
+                onChange={(e) => setResetToken(e.target.value)}
+                required
+              />
+
+              <label>New Password (min 10 characters)</label>
+              <input
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                autoComplete="new-password"
+                minLength={10}
+                required
+              />
+
+              <label>Confirm New Password</label>
+              <input
+                type="password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                autoComplete="new-password"
+                minLength={10}
+                required
+              />
+
+              {recoveryError && <p className="admin-login-error">{recoveryError}</p>}
+
+              <button type="submit" className="upload-submit-btn" disabled={recoverySubmitting}>
+                {recoverySubmitting ? 'Updating...' : 'Update Password'}
+              </button>
+
+              <button
+                type="button"
+                className="cancel-edit-btn"
+                onClick={() => switchAuthView('login')}
+              >
+                ← Back to Sign In
+              </button>
+            </form>
+          )}
         </div>
       </div>
     );
@@ -599,9 +886,11 @@ export default function AdminDashboard({
           <button type="button" className="refresh-data-btn" onClick={handleLogout}>
             Sign Out
           </button>
-          <button type="button" className="storefront-return-btn" onClick={onSwitchToStorefront}>
-            ← Back to Storefront
-          </button>
+          {!isAdminOnly && (
+            <button type="button" className="storefront-return-btn" onClick={onSwitchToStorefront}>
+              ← Back to Storefront
+            </button>
+          )}
         </div>
       </header>
 
@@ -896,7 +1185,7 @@ export default function AdminDashboard({
                       <td>{product.category || 'General'}</td>
                       <td>₹{Number(product.price || 0).toLocaleString('en-IN')}</td>
                       <td>
-                        <div className="catalog-action-buttons">
+                        <div className="table-action-buttons">
                           <button
                             type="button"
                             className="edit-item-btn"
@@ -906,15 +1195,11 @@ export default function AdminDashboard({
                           </button>
                           <button
                             type="button"
-                            className={`toggle-hidden-btn ${product.hidden ? 'is-hidden' : ''}`}
-                            onClick={() => toggleHidden(product)}
+                            className="refresh-data-btn"
                             disabled={togglingHiddenId === product.id}
+                            onClick={() => toggleHidden(product)}
                           >
-                            {togglingHiddenId === product.id
-                              ? 'Saving...'
-                              : product.hidden
-                                ? 'Unhide'
-                                : 'Hide'}
+                            {product.hidden ? 'Unhide' : 'Hide'}
                           </button>
                           <button
                             type="button"
@@ -928,11 +1213,6 @@ export default function AdminDashboard({
                     </tr>
                   );
                 })}
-                {filteredProducts.length === 0 && (
-                  <tr>
-                    <td colSpan="4">No products found.</td>
-                  </tr>
-                )}
               </tbody>
             </table>
           )}

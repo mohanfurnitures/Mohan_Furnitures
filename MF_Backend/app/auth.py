@@ -1,7 +1,10 @@
 import hashlib
+import logging
 import os
 import secrets
+import smtplib
 from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
 from typing import Callable, List, Optional
 
 from argon2 import PasswordHasher
@@ -15,9 +18,13 @@ from sqlalchemy.orm import Session
 from app.db import models
 from app.db.database import get_db
 
+logger = logging.getLogger(__name__)
+
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30"))
 REFRESH_TOKEN_EXPIRE_DAYS = int(os.getenv("REFRESH_TOKEN_EXPIRE_DAYS", "7"))
+RESET_TOKEN_EXPIRE_MINUTES = int(os.getenv("RESET_TOKEN_EXPIRE_MINUTES", "20"))
+ADMIN_PORTAL_URL = os.getenv("ADMIN_PORTAL_URL", "https://mohan-furnitures-admin.onrender.com").rstrip("/")
 
 _ph = PasswordHasher()
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/token")
@@ -62,6 +69,153 @@ def generate_refresh_token_value() -> str:
     return secrets.token_urlsafe(48)
 
 
+def hash_reset_token(raw_token: str) -> str:
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+def generate_reset_token_value() -> str:
+    return secrets.token_urlsafe(32)
+
+
+def _utcnow_naive() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def send_admin_recovery_email(to_email: str, subject: str, body: str) -> bool:
+    host = os.getenv("SMTP_HOST", "").strip()
+    sender = os.getenv("SMTP_FROM_EMAIL", "").strip()
+    if not host or not sender:
+        logger.warning("SMTP_HOST or SMTP_FROM_EMAIL not configured; skipping recovery email to %s", to_email)
+        return False
+
+    port = int(os.getenv("SMTP_PORT", "587"))
+    username = os.getenv("SMTP_USERNAME", "").strip()
+    password = os.getenv("SMTP_PASSWORD", "")
+    use_tls = os.getenv("SMTP_USE_TLS", "true").lower() in {"1", "true", "yes"}
+
+    msg = EmailMessage()
+    msg["From"] = sender
+    msg["To"] = to_email
+    msg["Subject"] = subject
+    msg.set_content(body)
+
+    with smtplib.SMTP(host, port, timeout=15) as server:
+        if use_tls:
+            server.starttls()
+        if username and password:
+            server.login(username, password)
+        server.send_message(msg)
+    return True
+
+
+def _get_reset_token_model():
+    model = getattr(models, "PasswordResetToken", None)
+    if model is None:
+        raise RuntimeError(
+            "models.PasswordResetToken is not defined. Add the PasswordResetToken SQLAlchemy model first."
+        )
+    return model
+
+
+def request_admin_username_reminder(db: Session, email: str) -> None:
+    normalized_email = email.strip().lower()
+    user = (
+        db.query(models.AdminUser)
+        .filter(models.AdminUser.email == normalized_email, models.AdminUser.is_active.is_(True))
+        .first()
+    )
+    if not user:
+        return
+
+    send_admin_recovery_email(
+        to_email=user.email,
+        subject="Mohan Furnitures Admin Username Reminder",
+        body=(
+            f"Hello,\n\n"
+            f"Your admin username for Mohan Furnitures is: {user.username}\n\n"
+            f"Sign in here: {ADMIN_PORTAL_URL}/#admin"
+        ),
+    )
+
+
+def request_admin_password_reset(
+    db: Session,
+    identifier: str,
+    portal_url: Optional[str] = None,
+) -> None:
+    normalized = identifier.strip().lower()
+    user = (
+        db.query(models.AdminUser)
+        .filter(
+            ((models.AdminUser.username == normalized) | (models.AdminUser.email == normalized)),
+            models.AdminUser.is_active.is_(True),
+        )
+        .first()
+    )
+    if not user or not user.email:
+        return
+
+    ResetTokenModel = _get_reset_token_model()
+    raw_token = generate_reset_token_value()
+    now = _utcnow_naive()
+
+    token_row = ResetTokenModel(
+        admin_user_id=user.id,
+        token_hash=hash_reset_token(raw_token),
+        expires_at=now + timedelta(minutes=RESET_TOKEN_EXPIRE_MINUTES),
+        used_at=None,
+    )
+    db.add(token_row)
+    db.commit()
+
+    base_url = (portal_url or ADMIN_PORTAL_URL).rstrip("/")
+    reset_link = f"{base_url}/#admin?reset_token={raw_token}"
+
+    send_admin_recovery_email(
+        to_email=user.email,
+        subject="Reset Your Mohan Furnitures Admin Password",
+        body=(
+            f"Hello {user.username},\n\n"
+            f"Use this link within {RESET_TOKEN_EXPIRE_MINUTES} minutes to reset your password:\n"
+            f"{reset_link}\n\n"
+            f"If you did not request this, you can ignore this email."
+        ),
+    )
+
+
+def reset_admin_password_with_token(db: Session, token: str, new_password: str) -> bool:
+    ResetTokenModel = _get_reset_token_model()
+    now = _utcnow_naive()
+    token_hash = hash_reset_token(token.strip())
+
+    record = (
+        db.query(ResetTokenModel)
+        .filter(
+            ResetTokenModel.token_hash == token_hash,
+            ResetTokenModel.used_at.is_(None),
+            ResetTokenModel.expires_at > now,
+        )
+        .first()
+    )
+    if not record:
+        return False
+
+    user = (
+        db.query(models.AdminUser)
+        .filter(models.AdminUser.id == record.admin_user_id, models.AdminUser.is_active.is_(True))
+        .first()
+    )
+    if not user:
+        return False
+
+    user.password_hash = hash_password(new_password)
+    user.failed_login_attempts = 0
+    user.locked_until = None
+    record.used_at = now
+    db.commit()
+    return True
+
+
 def create_access_token(
     subject: str,
     roles: Optional[List[str]] = None,
@@ -92,7 +246,7 @@ def authenticate_admin_user(db: Session, identifier: str, password: str) -> Opti
     )
     if not user or not user.is_active:
         return None
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    now = _utcnow_naive()
     if user.locked_until and user.locked_until > now:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -132,7 +286,11 @@ async def get_current_admin(
     except JWTError:
         raise credentials_exception
 
-    admin = db.query(models.AdminUser).filter(models.AdminUser.username == subject, models.AdminUser.is_active.is_(True)).first()
+    admin = (
+        db.query(models.AdminUser)
+        .filter(models.AdminUser.username == subject, models.AdminUser.is_active.is_(True))
+        .first()
+    )
     if not admin:
         raise credentials_exception
     return admin
