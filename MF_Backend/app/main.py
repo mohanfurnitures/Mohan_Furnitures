@@ -1,4 +1,4 @@
-import asyncio
+﻿import asyncio
 from contextlib import asynccontextmanager
 from decimal import Decimal, ROUND_HALF_UP
 import json as _json
@@ -709,3 +709,5 @@ def delete_product(
     db.commit()
 
     return {"message": "Product deleted successfully"}
+from app.api.auth_recovery import router as auth_recovery_router
+app.include_router(auth_recovery_router)
