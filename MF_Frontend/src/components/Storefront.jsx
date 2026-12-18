@@ -18,8 +18,8 @@ const extractedUrl =
   rawApiEnv.match(/https?:\/\/[^\s\])]+/i)?.[0] || 'http://127.0.0.1:8000';
 const API_ORIGIN = extractedUrl.replace(/\/+$/, '');
 
-// Replace with official showroom WhatsApp number if needed
-const WHATSAPP_NUMBER = '919840012345';
+// Replace with official showroom WhatsApp number if needed (digits only, with country code, no +)
+const WHATSAPP_NUMBER = '9080983581';
 
 const GST_RATE = 18;
 const formatINR = (value) =>
@@ -50,6 +50,30 @@ const HERO_SLIDES = [
   {
     url: 'https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?auto=format&fit=crop&w=1600&q=80',
     alt: 'Classic solid wood bedroom cot and handcrafted wardrobe',
+  },
+];
+
+const FALLBACK_REVIEWS = [
+  {
+    authorName: 'Subramanian R., Valasaravakkam',
+    rating: 5,
+    text: 'Our carved pooja mandir has rich wood finish and sturdy craftsmanship that elevates our living space.',
+    relativeTime: '',
+    authorUri: null,
+  },
+  {
+    authorName: 'Kavitha M., KK Nagar',
+    rating: 5,
+    text: 'We checked the dining set on a quick video call before visiting the showroom. Smooth experience from start to finish.',
+    relativeTime: '',
+    authorUri: null,
+  },
+  {
+    authorName: 'Karthik N., Ashok Nagar',
+    rating: 5,
+    text: 'Solid wood durability you can feel right away. A trusted name in Chennai for decades.',
+    relativeTime: '',
+    authorUri: null,
   },
 ];
 
@@ -381,6 +405,35 @@ const validateCheckoutForm = (info, dialCode) => {
   return errors;
 };
 
+const buildWhatsAppUrl = (text) =>
+  `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(text)}`;
+
+const buildOrderConfirmationWhatsAppUrl = (order) => {
+  if (!order) {
+    return buildWhatsAppUrl('Hello Mohan Furnitures, please share my order confirmation.');
+  }
+  const itemLines = order.items
+    .map((item) => {
+      const sku = item.sku ? ` [${item.sku}]` : '';
+      return `• ${item.title}${sku} x${item.quantity} — ${formatINR(item.price * item.quantity)}`;
+    })
+    .join('\n');
+
+  const msg = [
+    'Hello Mohan Furnitures, please confirm my order:',
+    order.orderRef ? `Order Ref: ${order.orderRef}` : null,
+    `Customer: ${order.name} (${order.phone})`,
+    `Address: ${order.address}`,
+    'Items:',
+    itemLines,
+    `Total Payable: ${formatINR(order.totalPayable)}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  return buildWhatsAppUrl(msg);
+};
+
 export default function Storefront() {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -389,6 +442,12 @@ export default function Storefront() {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeSlide, setActiveSlide] = useState(0);
   const [wishlist, setWishlist] = useState([]);
+  const [googleReviews, setGoogleReviews] = useState([]);
+  const [reviewSummary, setReviewSummary] = useState({
+    rating: null,
+    count: 0,
+    uri: SHOWROOM_INFO.mapsUrl,
+  });
   const [outOfStockMode, setOutOfStockMode] = useState(() => {
     try {
       const saved = localStorage.getItem('mf_out_of_stock_mode');
@@ -419,6 +478,41 @@ export default function Storefront() {
       window.removeEventListener('focus', syncMode);
     };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    API.get('/api/google-reviews', { params: { min_rating: 4 } })
+      .then((res) => {
+        if (!active) return;
+        const data = res.data || {};
+        const positive = Array.isArray(data.reviews)
+          ? data.reviews.filter((r) => Number(r?.rating || 0) >= 4 && String(r?.text || '').trim())
+          : [];
+        if (positive.length > 0) {
+          setGoogleReviews(positive);
+        }
+        setReviewSummary({
+          rating: data.rating ?? null,
+          count: data.userRatingCount ?? 0,
+          uri: data.googleMapsUri || SHOWROOM_INFO.mapsUrl,
+        });
+      })
+      .catch(() => {
+        // Keep fallback reviews if live Google Maps reviews are unavailable
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const displayedReviews = googleReviews.length > 0 ? googleReviews : FALLBACK_REVIEWS;
+  const mapsLinkUrl = reviewSummary.uri || SHOWROOM_INFO.mapsUrl;
+  const ratingBadgeText = reviewSummary.rating
+    ? `${Number(reviewSummary.rating).toFixed(1)} ★ on Google Maps${
+        reviewSummary.count ? ` (${reviewSummary.count} reviews)` : ''
+      }`
+    : SHOWROOM_INFO.ratingText;
 
   const handleOpenNotifyModal = (product, e) => {
     if (e) e.stopPropagation();
@@ -490,6 +584,7 @@ export default function Storefront() {
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [checkoutStep, setCheckoutStep] = useState(1);
   const [orderRef, setOrderRef] = useState('');
+  const [lastConfirmedOrder, setLastConfirmedOrder] = useState(null);
   const [submittingCheckout, setSubmittingCheckout] = useState(false);
   const [countryCode, setCountryCode] = useState('+91');
   const [customerInfo, setCustomerInfo] = useState({ name: '', phone: '', address: '' });
@@ -537,12 +632,16 @@ export default function Storefront() {
   const openWhatsAppEnquiry = (product, e) => {
     if (e) e.stopPropagation();
     const title = product?.title || product?.name || 'Furniture Collection';
-    const code = product?.product_code ? ` (SKU: ${product.product_code})` : '';
+    const sku = product?.product_code || product?.sku || '';
+    const code = sku ? ` (SKU: ${sku})` : '';
+    const stockNote =
+      product?.in_stock === false
+        ? ' — currently out of stock, please let me know restock/availability'
+        : '';
     const msg = product
-      ? `Hello Mohan Furnitures, I would like to enquire about "${title}"${code}.`
+      ? `Hello Mohan Furnitures, I would like to enquire about "${title}"${code}${stockNote}.`
       : 'Hello Mohan Furnitures, I would like personal sales assistance for your furniture collection.';
-    const url = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(msg)}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
+    window.open(buildWhatsAppUrl(msg), '_blank', 'noopener,noreferrer');
   };
 
   const toggleWishlist = (productId, e) => {
@@ -796,6 +895,20 @@ export default function Storefront() {
             });
 
             if (verifyRes.data?.status === 'success') {
+              const snapshot = {
+                orderRef: verifyRes.data.order_reference || order_reference || '',
+                name: info.name,
+                phone: info.phone,
+                address: info.address,
+                totalPayable: cartGrandTotal,
+                items: cart.map((item) => ({
+                  title: item.title || item.name || 'Furniture Item',
+                  sku: item.product_code || item.sku || '',
+                  quantity: Number(item.quantity || 1),
+                  price: Number(item.price || 0),
+                })),
+              };
+              setLastConfirmedOrder(snapshot);
               if (verifyRes.data.order_reference) {
                 setOrderRef(verifyRes.data.order_reference);
               }
@@ -1246,13 +1359,13 @@ export default function Storefront() {
                     marginBottom: '8px',
                   }}
                 >
-                  Official Exclusive India Dealer &mdash; Available Exclusively at Mohan Furnitures
+                  Official Exclusive India Dealer — Available Exclusively at Mohan Furnitures
                 </div>
                 <h2
                   className="mf-section-title"
                   style={{ margin: '0 0 6px 0', fontSize: '1.42rem', color: '#241910' }}
                 >
-                  Conch & Chakra &mdash; Exclusive India Dealer
+                  Conch & Chakra — Exclusive India Dealer
                 </h2>
                 <p style={{ margin: 0, fontSize: '0.92rem', color: '#3E3125', lineHeight: 1.58 }}>
                   Mohan Furnitures is the <strong>sole authorized & exclusive dealer in India</strong> for{' '}
@@ -1398,80 +1511,77 @@ export default function Storefront() {
                 </div>
               </section>
             ) : (
-            <>
-            {/* Today's Best Deals */}
-            <section ref={dealsRef} className="mf-section">
-              <div className="mf-section-header">
-                <h2 className="mf-section-title">Today's Best Deals</h2>
-              </div>
-              <div className="mf-product-grid">{bestDealsProducts.map(renderProductCard)}</div>
-            </section>
-
-            {/* Ready Stock */}
-            <section className="mf-section">
-              <div className="mf-section-header">
-                <h2 className="mf-section-title">Ready Stock – Shop Now</h2>
-              </div>
-              <div className="mf-product-grid">{readyStockProducts.map(renderProductCard)}</div>
-            </section>
-
-            {/* Best Sellers */}
-            <section className="mf-section">
-              <div className="mf-section-header">
-                <h2 className="mf-section-title">Best Sellers</h2>
-              </div>
-              <div className="mf-product-grid">{bestSellerProducts.map(renderProductCard)}</div>
-            </section>
-
-            {/* Shop Your Way */}
-            <section className="mf-section">
-              <div className="mf-section-header">
-                <h2 className="mf-section-title">Shop Your Way</h2>
-              </div>
-              <div className="conversion-grid">
-                <div className="conversion-card" onClick={() => scrollToSection(dealsRef)}>
-                  <div style={{ fontSize: '1.5rem', color: 'var(--mf-warm)', marginBottom: '8px' }}>🛒</div>
-                  <div style={{ fontWeight: '700', fontSize: '1rem' }}>Buy Online</div>
-                  <div style={{ fontSize: '0.82rem', color: 'var(--mf-muted)', marginTop: '4px' }}>
-                    Direct online purchases
+              <>
+                {/* Today's Best Deals */}
+                <section ref={dealsRef} className="mf-section">
+                  <div className="mf-section-header">
+                    <h2 className="mf-section-title">Today's Best Deals</h2>
                   </div>
-                </div>
-                <div className="conversion-card" onClick={(e) => openWhatsAppEnquiry(null, e)}>
-                  <div style={{ fontSize: '1.5rem', color: '#25D366', marginBottom: '8px' }}>💬</div>
-                  <div style={{ fontWeight: '700', fontSize: '1rem' }}>WhatsApp Enquiry</div>
-                  <div style={{ fontSize: '0.82rem', color: 'var(--mf-muted)', marginTop: '4px' }}>
-                    Personal sales assistance
-                  </div>
-                </div>
-                <div className="conversion-card" onClick={() => setInfoModal('video')}>
-                  <div style={{ fontSize: '1.5rem', color: 'var(--mf-warm)', marginBottom: '8px' }}>🎥</div>
-                  <div style={{ fontWeight: '700', fontSize: '1rem' }}>Video Shopping</div>
-                  <div style={{ fontSize: '0.82rem', color: 'var(--mf-muted)', marginTop: '4px' }}>
-                    Live furniture demonstration
-                  </div>
-                </div>
-                <div className="conversion-card" onClick={() => setInfoModal('showroom')}>
-                  <div style={{ fontSize: '1.5rem', color: 'var(--mf-warm)', marginBottom: '8px' }}>📍</div>
-                  <div style={{ fontWeight: '700', fontSize: '1rem' }}>Visit Showroom</div>
-                  <div style={{ fontSize: '0.82rem', color: 'var(--mf-muted)', marginTop: '4px' }}>
-                    Get directions and visit
-                  </div>
-                </div>
-              </div>
-            </section>
+                  <div className="mf-product-grid">{bestDealsProducts.map(renderProductCard)}</div>
+                </section>
 
-            {/* New Arrivals */}
-            <section className="mf-section">
-              <div className="mf-section-header">
-                <h2 className="mf-section-title">New Arrivals</h2>
-              </div>
-              <div className="mf-product-grid">{newArrivalProducts.map(renderProductCard)}</div>
-            </section>
+                {/* Ready Stock */}
+                <section className="mf-section">
+                  <div className="mf-section-header">
+                    <h2 className="mf-section-title">Ready Stock – Shop Now</h2>
+                  </div>
+                  <div className="mf-product-grid">{readyStockProducts.map(renderProductCard)}</div>
+                </section>
 
+                {/* Best Sellers */}
+                <section className="mf-section">
+                  <div className="mf-section-header">
+                    <h2 className="mf-section-title">Best Sellers</h2>
+                  </div>
+                  <div className="mf-product-grid">{bestSellerProducts.map(renderProductCard)}</div>
+                </section>
 
-                        </>
+                {/* Shop Your Way */}
+                <section className="mf-section">
+                  <div className="mf-section-header">
+                    <h2 className="mf-section-title">Shop Your Way</h2>
+                  </div>
+                  <div className="conversion-grid">
+                    <div className="conversion-card" onClick={() => scrollToSection(dealsRef)}>
+                      <div style={{ fontSize: '1.5rem', color: 'var(--mf-warm)', marginBottom: '8px' }}>🛒</div>
+                      <div style={{ fontWeight: '700', fontSize: '1rem' }}>Buy Online</div>
+                      <div style={{ fontSize: '0.82rem', color: 'var(--mf-muted)', marginTop: '4px' }}>
+                        Direct online purchases
+                      </div>
+                    </div>
+                    <div className="conversion-card" onClick={(e) => openWhatsAppEnquiry(null, e)}>
+                      <div style={{ fontSize: '1.5rem', color: '#25D366', marginBottom: '8px' }}>💬</div>
+                      <div style={{ fontWeight: '700', fontSize: '1rem' }}>WhatsApp Enquiry</div>
+                      <div style={{ fontSize: '0.82rem', color: 'var(--mf-muted)', marginTop: '4px' }}>
+                        Personal sales assistance
+                      </div>
+                    </div>
+                    <div className="conversion-card" onClick={() => setInfoModal('video')}>
+                      <div style={{ fontSize: '1.5rem', color: 'var(--mf-warm)', marginBottom: '8px' }}>🎥</div>
+                      <div style={{ fontWeight: '700', fontSize: '1rem' }}>Video Shopping</div>
+                      <div style={{ fontSize: '0.82rem', color: 'var(--mf-muted)', marginTop: '4px' }}>
+                        Live furniture demonstration
+                      </div>
+                    </div>
+                    <div className="conversion-card" onClick={() => setInfoModal('showroom')}>
+                      <div style={{ fontSize: '1.5rem', color: 'var(--mf-warm)', marginBottom: '8px' }}>📍</div>
+                      <div style={{ fontWeight: '700', fontSize: '1rem' }}>Visit Showroom</div>
+                      <div style={{ fontSize: '0.82rem', color: 'var(--mf-muted)', marginTop: '4px' }}>
+                        Get directions and visit
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                {/* New Arrivals */}
+                <section className="mf-section">
+                  <div className="mf-section-header">
+                    <h2 className="mf-section-title">New Arrivals</h2>
+                  </div>
+                  <div className="mf-product-grid">{newArrivalProducts.map(renderProductCard)}</div>
+                </section>
+              </>
             )}
-
 
             {/* Why Mohan Furnitures? */}
             <section className="mf-section">
@@ -1506,45 +1616,59 @@ export default function Storefront() {
               </div>
             </section>
 
-            {/* Customer Reviews */}
+            {/* Customer Reviews (4+ Star Google Maps Reviews) */}
             <section className="mf-section">
-              <div className="mf-section-header">
+              <div className="mf-section-header" style={{ flexWrap: 'wrap', gap: '10px' }}>
                 <h2 className="mf-section-title">Customer Reviews</h2>
+                <a
+                  href={mapsLinkUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    fontSize: '0.84rem',
+                    fontWeight: '700',
+                    color: 'var(--mf-accent)',
+                    textDecoration: 'none',
+                  }}
+                >
+                  {ratingBadgeText} →
+                </a>
               </div>
               <div className="editorial-grid-3">
-                <div className="editorial-card">
-                  <div style={{ color: 'var(--mf-warm)', fontWeight: '700', fontSize: '0.86rem', marginBottom: '6px' }}>
-                    ★★★★★
-                  </div>
-                  <p style={{ margin: '0 0 8px 0', fontSize: '0.88rem', color: 'var(--mf-ink)', lineHeight: 1.55 }}>
-                    “Our carved pooja mandir has rich wood finish and sturdy craftsmanship that elevates our living space.”
-                  </p>
-                  <div style={{ fontSize: '0.78rem', fontWeight: '700', color: 'var(--mf-muted)' }}>
-                    — Subramanian R., Valasaravakkam
-                  </div>
-                </div>
-                <div className="editorial-card">
-                  <div style={{ color: 'var(--mf-warm)', fontWeight: '700', fontSize: '0.86rem', marginBottom: '6px' }}>
-                    ★★★★★
-                  </div>
-                  <p style={{ margin: '0 0 8px 0', fontSize: '0.88rem', color: 'var(--mf-ink)', lineHeight: 1.55 }}>
-                    “We checked the dining set on a quick video call before visiting the showroom. Smooth experience from start to finish.”
-                  </p>
-                  <div style={{ fontSize: '0.78rem', fontWeight: '700', color: 'var(--mf-muted)' }}>
-                    — Kavitha M., KK Nagar
-                  </div>
-                </div>
-                <div className="editorial-card">
-                  <div style={{ color: 'var(--mf-warm)', fontWeight: '700', fontSize: '0.86rem', marginBottom: '6px' }}>
-                    ★★★★★
-                  </div>
-                  <p style={{ margin: '0 0 8px 0', fontSize: '0.88rem', color: 'var(--mf-ink)', lineHeight: 1.55 }}>
-                    “Solid wood durability you can feel right away. A trusted name in Chennai for decades.”
-                  </p>
-                  <div style={{ fontSize: '0.78rem', fontWeight: '700', color: 'var(--mf-muted)' }}>
-                    — Karthik N., Ashok Nagar
-                  </div>
-                </div>
+                {displayedReviews.map((rev, idx) => {
+                  const stars = Math.min(5, Math.max(4, Number(rev.rating || 5)));
+                  return (
+                    <div
+                      key={`${rev.authorName || 'review'}-${idx}`}
+                      className="editorial-card"
+                      style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}
+                    >
+                      <div>
+                        <div style={{ color: 'var(--mf-warm)', fontWeight: '700', fontSize: '0.86rem', marginBottom: '6px' }}>
+                          {'★'.repeat(stars)}
+                        </div>
+                        <p style={{ margin: '0 0 10px 0', fontSize: '0.88rem', color: 'var(--mf-ink)', lineHeight: 1.55 }}>
+                          “{rev.text}”
+                        </p>
+                      </div>
+                      <div style={{ fontSize: '0.78rem', fontWeight: '700', color: 'var(--mf-muted)', display: 'flex', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                        {rev.authorUri ? (
+                          <a
+                            href={rev.authorUri}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ color: 'inherit', textDecoration: 'none' }}
+                          >
+                            — {rev.authorName || 'Google Customer'}
+                          </a>
+                        ) : (
+                          <span>— {rev.authorName || 'Google Customer'}</span>
+                        )}
+                        {rev.relativeTime && <span>{rev.relativeTime}</span>}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </section>
 
@@ -1911,11 +2035,10 @@ export default function Storefront() {
                   <span>{formatINR(cartGst)}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', fontSize: '0.9rem' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '10px', marginBottom: '8px', fontSize: '0.9rem' }}>
-                  <span style={{ color: '#2B2118' }}>Order Delivery ({orderDeliveryQuote?.serviceable ? orderDeliveryQuote.zone.name : 'PIN / Pickup'} &middot; {orderVehicleSize ? orderVehicleSize.charAt(0).toUpperCase() + orderVehicleSize.slice(1) : 'Standard'})</span>
-                  <span style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{orderDeliveryQuote?.isFree ? 'FREE' : formatINR(orderDeliveryFee)}</span>
-                </div>
-                  <span>{orderDeliveryQuote?.isFree ? 'FREE' : formatINR(orderDeliveryFee)}</span>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '10px', marginBottom: '8px', fontSize: '0.9rem', width: '100%' }}>
+                    <span style={{ color: '#2B2118' }}>Order Delivery ({orderDeliveryQuote?.serviceable ? orderDeliveryQuote.zone.name : 'PIN / Pickup'} · {orderVehicleSize ? orderVehicleSize.charAt(0).toUpperCase() + orderVehicleSize.slice(1) : 'Standard'})</span>
+                    <span style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{orderDeliveryQuote?.isFree ? 'FREE' : formatINR(orderDeliveryFee)}</span>
+                  </div>
                 </div>
                 <DeliveryChecker items={cart} orderSubtotal={cartTotal} compact />
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px', fontSize: '0.85rem', color: 'var(--mf-muted)' }}>
@@ -2215,25 +2338,43 @@ export default function Storefront() {
                 <p style={{ fontSize: '0.95rem', color: '#5A5147', lineHeight: '1.6', marginBottom: '25px' }}>
                   Thank you, <b>{customerInfo.name}</b>. Our showroom team at Virugambakkam, Chennai will call you shortly on <b>{customerInfo.phone}</b> to coordinate delivery and white-glove setup.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCart([]);
-                    setOrderRef('');
-                    setIsCheckoutOpen(false);
-                  }}
-                  style={{
-                    background: 'var(--mf-accent)',
-                    color: '#FFFFFF',
-                    border: 'none',
-                    padding: '12px 25px',
-                    borderRadius: '8px',
-                    fontWeight: '600',
-                    cursor: 'pointer',
-                  }}
-                >
-                  Return to Storefront
-                </button>
+                <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', flexWrap: 'wrap' }}>
+                  <a
+                    href={buildOrderConfirmationWhatsAppUrl(lastConfirmedOrder)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{
+                      background: '#25D366',
+                      color: '#FFFFFF',
+                      textDecoration: 'none',
+                      padding: '12px 20px',
+                      borderRadius: '8px',
+                      fontWeight: '600',
+                    }}
+                  >
+                    Confirm Order on WhatsApp
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCart([]);
+                      setOrderRef('');
+                      setLastConfirmedOrder(null);
+                      setIsCheckoutOpen(false);
+                    }}
+                    style={{
+                      background: 'var(--mf-accent)',
+                      color: '#FFFFFF',
+                      border: 'none',
+                      padding: '12px 25px',
+                      borderRadius: '8px',
+                      fontWeight: '600',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Return to Storefront
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -2360,23 +2501,23 @@ export default function Storefront() {
               Exclusive India Dealer for Conch & Chakra (Pooja Mandirs, Swings, Ayyappa Steps, Golu Padis & Baby Cradles)
             </p>
             <a
-              href={SHOWROOM_INFO.mapsUrl}
+              href={mapsLinkUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="mf-footer-link"
             >
-              View Showroom on Google Maps ({SHOWROOM_INFO.ratingText})
+              View Showroom on Google Maps ({ratingBadgeText})
             </a>
           </div>
 
           <div className="mf-footer-col mf-footer-reviews">
             <h3 className="mf-footer-heading">Customer Feedback</h3>
             <div className="mf-footer-review-list">
-              {SHOWROOM_INFO.highlights.map((item, reviewIdx) => (
-                <div key={reviewIdx} className="mf-footer-review-item">
-                  <p className="mf-footer-quote">"{item.quote}"</p>
+              {displayedReviews.slice(0, 3).map((item, reviewIdx) => (
+                <div key={`${item.authorName || 'fb'}-${reviewIdx}`} className="mf-footer-review-item">
+                  <p className="mf-footer-quote">"{item.text}"</p>
                   <span className="mf-footer-author">
-                    <span className="mf-footer-stars">{'\u2605'.repeat(item.rating)}</span> · {item.author}
+                    <span className="mf-footer-stars">{'\u2605'.repeat(Math.min(5, Math.max(4, Number(item.rating || 5))))}</span> · {item.authorName || 'Google Customer'}
                   </span>
                 </div>
               ))}

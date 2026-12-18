@@ -6,7 +6,6 @@ import logging
 import os
 import uuid
 from typing import List, Optional
-
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordRequestForm
@@ -33,6 +32,7 @@ from app.api.customers import router as customers_router
 from app.api.inventory import router as inventory_router
 from app.api.orders import router as orders_router
 from app.api.reports import router as reports_router
+from app.api.reviews import router as reviews_router
 from app.api.variants import router as variants_router
 from app.api.visitor import router as visitor_router
 from app.api.delivery_config import router as delivery_config_router
@@ -227,6 +227,7 @@ app.add_middleware(
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
+app.include_router(reviews_router)
 app.include_router(variants_router)
 app.include_router(inventory_router)
 app.include_router(orders_router)
@@ -374,18 +375,22 @@ async def get_products(
         if sync_from_zoho:
             await sync_inventory_to_db(db, create_missing=True)
 
-        products = (
+        query = (
             db.query(models.Product)
             .options(selectinload(models.Product.variants))
             .filter(
                 models.Product.zoho_item_id.isnot(None),
+                models.Product.zoho_item_id != "",
                 models.Product.hidden.is_(False),
                 models.Product.price.isnot(None),
                 models.Product.price > 0,
             )
-            .order_by(models.Product.id.asc())
-            .all()
         )
+
+        if hasattr(models.Product, "status"):
+            query = query.filter(models.Product.status == "active")
+
+        products = query.order_by(models.Product.id.asc()).all()
     except ZohoRateLimitError as exc:
         logger.warning("Zoho rate limit encountered while serving /api/products: %s", exc)
         raise HTTPException(

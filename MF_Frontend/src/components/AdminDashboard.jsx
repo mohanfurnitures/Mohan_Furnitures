@@ -30,10 +30,13 @@ const INITIAL_FORM = {
 
 export default function AdminDashboard({
   token,
+  adminOnly = false,
   onLoginSuccess,
   onLogout,
   onSwitchToStorefront,
 }) {
+  const isAdminOnly = Boolean(adminOnly) || import.meta.env.VITE_ADMIN_ONLY === 'true';
+
   const [authToken, setAuthToken] = useState(
     () => token || localStorage.getItem('admin_token') || localStorage.getItem('token') || '',
   );
@@ -63,7 +66,7 @@ export default function AdminDashboard({
       return 'hide';
     }
   });
-  const [restockAlerts, setRestockAlerts] = useState(() => {
+  const [restockAlerts] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem('mf_restock_alerts') || '[]');
     } catch {
@@ -79,7 +82,6 @@ export default function AdminDashboard({
       // Ignore storage errors
     }
   };
-
 
   const handleQuickCategoryChange = async (product, nextCategory) => {
     if (!product?.id || !nextCategory || nextCategory === product.category) return;
@@ -110,6 +112,7 @@ export default function AdminDashboard({
       setUpdatingCategoryId(null);
     }
   };
+
   const previewUrls = useRef(new Set());
 
   const handleLogout = useCallback(() => {
@@ -295,22 +298,22 @@ export default function AdminDashboard({
     );
   };
 
-  const uploadSingleFile = async (file, authHeaders) => {
+  const uploadSingleFile = async (file, reqHeaders) => {
     const fd = new FormData();
     fd.append('file', file);
     const res = await fetch(`${API_BASE}/api/upload`, {
       method: 'POST',
-      headers: authHeaders,
+      headers: reqHeaders,
       body: fd,
     });
     if (await handleAuthResponse(res)) {
-        const errData = await res.clone().json().catch(() => ({}));
-        throw new Error(
-          typeof errData?.detail === 'string' && errData.detail.trim()
-            ? errData.detail.trim()
-            : AUTH_EXPIRED_MESSAGE
-        );
-      }
+      const errData = await res.clone().json().catch(() => ({}));
+      throw new Error(
+        typeof errData?.detail === 'string' && errData.detail.trim()
+          ? errData.detail.trim()
+          : AUTH_EXPIRED_MESSAGE
+      );
+    }
     if (!res.ok) throw new Error(await res.text());
     const data = await res.json();
     return data.image_url;
@@ -349,13 +352,13 @@ export default function AdminDashboard({
           }),
         });
         if (await handleAuthResponse(res)) {
-        const errData = await res.clone().json().catch(() => ({}));
-        throw new Error(
-          typeof errData?.detail === 'string' && errData.detail.trim()
-            ? errData.detail.trim()
-            : AUTH_EXPIRED_MESSAGE
-        );
-      }
+          const errData = await res.clone().json().catch(() => ({}));
+          throw new Error(
+            typeof errData?.detail === 'string' && errData.detail.trim()
+              ? errData.detail.trim()
+              : AUTH_EXPIRED_MESSAGE
+          );
+        }
         if (!res.ok) throw new Error(await res.text());
       } else {
         const payload = new FormData();
@@ -378,13 +381,13 @@ export default function AdminDashboard({
           body: payload,
         });
         if (await handleAuthResponse(res)) {
-        const errData = await res.clone().json().catch(() => ({}));
-        throw new Error(
-          typeof errData?.detail === 'string' && errData.detail.trim()
-            ? errData.detail.trim()
-            : AUTH_EXPIRED_MESSAGE
-        );
-      }
+          const errData = await res.clone().json().catch(() => ({}));
+          throw new Error(
+            typeof errData?.detail === 'string' && errData.detail.trim()
+              ? errData.detail.trim()
+              : AUTH_EXPIRED_MESSAGE
+          );
+        }
         if (!res.ok) throw new Error(await res.text());
       }
 
@@ -506,13 +509,15 @@ export default function AdminDashboard({
               {loggingIn ? 'Signing in...' : 'Sign In'}
             </button>
 
-            <button
-              type="button"
-              className="cancel-edit-btn"
-              onClick={onSwitchToStorefront}
-            >
-              ← Back to Storefront
-            </button>
+            {!isAdminOnly && (
+              <button
+                type="button"
+                className="cancel-edit-btn"
+                onClick={onSwitchToStorefront}
+              >
+                ← Back to Storefront
+              </button>
+            )}
           </form>
         </div>
       </div>
@@ -556,8 +561,8 @@ export default function AdminDashboard({
               }}
             >
               <option value="hide">Hide on Storefront</option>
-              <option value="enquire">Show &mdash; Enquire Now</option>
-              <option value="notify">Show &mdash; Notify Me</option>
+              <option value="enquire">Show — Enquire Now</option>
+              <option value="notify">Show — Notify Me</option>
             </select>
           </label>
           <button type="button" className="refresh-data-btn" onClick={fetchProducts}>
@@ -566,9 +571,11 @@ export default function AdminDashboard({
           <button type="button" className="refresh-data-btn" onClick={handleLogout}>
             Sign Out
           </button>
-          <button type="button" className="storefront-return-btn" onClick={onSwitchToStorefront}>
-            ← Back to Storefront
-          </button>
+          {!isAdminOnly && (
+            <button type="button" className="storefront-return-btn" onClick={onSwitchToStorefront}>
+              ← Back to Storefront
+            </button>
+          )}
         </div>
       </header>
 

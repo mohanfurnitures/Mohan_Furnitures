@@ -4,7 +4,15 @@ import './AdminDashboard.css';
 
 const API_BASE = API_BASE_URL.replace(/\/+$/, '');
 const AUTH_EXPIRED_MESSAGE = 'Session expired. Please sign in again.';
-
+{!isAdminOnly && (
+  <button
+    type="button"
+    className="cancel-edit-btn"
+    onClick={onSwitchToStorefront}
+  >
+    ← Back to Storefront
+  </button>
+)}
 const INITIAL_FORM = {
   title: '',
   product_code: '',

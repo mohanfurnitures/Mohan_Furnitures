@@ -175,6 +175,7 @@ def _create_product_from_zoho(db: Session, norm: Dict[str, Any], image_url: Opti
         description=norm["description"],
         image_url=image_url,
         in_stock=norm["in_stock"],
+        hidden=False,
         stock_quantity=synced_stock_qty,
         view_images=[image_url] if image_url else [],
         open_door_image=None,
@@ -185,12 +186,13 @@ def _create_product_from_zoho(db: Session, norm: Dict[str, Any], image_url: Opti
 
 
 async def sync_inventory_to_db(db: Session, create_missing: bool = True) -> Dict[str, Any]:
-    """Links existing products, updates stock/price, and creates new products from Zoho Books."""
+    """Links existing products, updates stock/price, and creates active products from Zoho Books."""
     zoho_items = await fetch_all_zoho_items()
     linked_or_updated_count = 0
     created_count = 0
     images_downloaded_count = 0
     out_of_stock_count = 0
+    skipped_inactive_count = 0
 
     for raw_item in zoho_items:
         norm = _normalize_zoho_item(raw_item)
@@ -198,6 +200,18 @@ async def sync_inventory_to_db(db: Session, create_missing: bool = True) -> Dict
             continue
 
         product, variant = _find_matching_product(db, norm)
+
+        if not norm["is_active"]:
+            if product:
+                product.in_stock = False
+                product.hidden = True
+                product.stock_quantity = 0
+                linked_or_updated_count += 1
+            if variant:
+                variant.stock_quantity = 0
+            skipped_inactive_count += 1
+            continue
+
         synced_stock_qty = int(norm["stock_qty"])
 
         img_url: Optional[str] = None
@@ -219,6 +233,7 @@ async def sync_inventory_to_db(db: Session, create_missing: bool = True) -> Dict
                     product.price = norm["price"]
                 product.stock_quantity = synced_stock_qty
                 product.in_stock = norm["in_stock"]
+                product.hidden = False
                 if img_url:
                     product.image_url = img_url
                     if not product.view_images:
@@ -252,6 +267,7 @@ async def sync_inventory_to_db(db: Session, create_missing: bool = True) -> Dict
         "total_zoho_items": len(zoho_items),
         "updated_existing": linked_or_updated_count,
         "created_new": created_count,
+        "skipped_or_hidden_inactive": skipped_inactive_count,
         "images_synced": images_downloaded_count,
         "out_of_stock": out_of_stock_count,
         "synced_at": datetime.now(timezone.utc).isoformat(),

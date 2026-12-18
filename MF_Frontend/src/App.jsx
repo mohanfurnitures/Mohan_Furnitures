@@ -1,15 +1,23 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import Storefront from './components/Storefront';
-import AddProductForm from './components/AdminDashboard';
+import React, { useState, useEffect, useCallback, lazy, Suspense } from 'react';
+import AdminDashboard from './components/AdminDashboard';
+
+const Storefront = lazy(() => import('./components/Storefront'));
+const ADMIN_ONLY = import.meta.env.VITE_ADMIN_ONLY === 'true';
+
+function getIsAdminHash() {
+  return ADMIN_ONLY || window.location.hash === '#admin';
+}
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
     super(props);
     this.state = { error: null };
   }
+
   static getDerivedStateFromError(error) {
     return { error };
   }
+
   render() {
     if (this.state.error) {
       return (
@@ -33,21 +41,25 @@ class ErrorBoundary extends React.Component {
 }
 
 export default function App() {
-  const [isAdminRoute, setIsAdminRoute] = useState(window.location.hash === '#admin');
+  const [isAdminRoute, setIsAdminRoute] = useState(getIsAdminHash);
   const [token, setToken] = useState(
-    localStorage.getItem('admin_token') || localStorage.getItem('token') || '',
+    () => localStorage.getItem('admin_token') || localStorage.getItem('token') || '',
   );
 
   useEffect(() => {
     const handleHashChange = () => {
-      const nextIsAdminRoute = window.location.hash === '#admin';
-      if (nextIsAdminRoute !== isAdminRoute) {
-        setIsAdminRoute(nextIsAdminRoute);
+      if (ADMIN_ONLY && window.location.hash !== '#admin') {
+        window.location.replace('#admin');
+        setIsAdminRoute(true);
+        return;
       }
+      const nextIsAdminRoute = getIsAdminHash();
+      setIsAdminRoute(nextIsAdminRoute);
     };
+
     window.addEventListener('hashchange', handleHashChange);
     return () => window.removeEventListener('hashchange', handleHashChange);
-  }, [isAdminRoute]);
+  }, []);
 
   const handleLogout = useCallback(() => {
     localStorage.removeItem('admin_token');
@@ -69,20 +81,28 @@ export default function App() {
   }, []);
 
   const handleSwitchToStore = useCallback(() => {
+    if (ADMIN_ONLY) {
+      window.location.replace('#admin');
+      setIsAdminRoute(true);
+      return;
+    }
     setIsAdminRoute(false);
     if (window.location.hash) window.location.hash = '';
   }, []);
 
-  const currentPage = isAdminRoute
-    ? (
-      <AddProductForm
-        token={token}
-        onLoginSuccess={handleLoginSuccess}
-        onLogout={handleLogout}
-        onSwitchToStorefront={handleSwitchToStore}
-      />
-    )
-    : <Storefront />;
+  const currentPage = isAdminRoute ? (
+    <AdminDashboard
+      token={token}
+      adminOnly={ADMIN_ONLY}
+      onLoginSuccess={handleLoginSuccess}
+      onLogout={handleLogout}
+      onSwitchToStorefront={handleSwitchToStore}
+    />
+  ) : (
+    <Suspense fallback={<div style={{ padding: '32px' }}>Loading storefront...</div>}>
+      <Storefront />
+    </Suspense>
+  );
 
   return (
     <ErrorBoundary>

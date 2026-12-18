@@ -143,10 +143,25 @@ async def require_admin_auth(admin: models.AdminUser = Depends(get_current_admin
 
 
 def require_permission(permission: str) -> Callable:
-    async def _permission_dependency(admin: models.AdminUser = Depends(get_current_admin)) -> models.AdminUser:
-        role_perms = set(admin.permissions or [])
-        if "super_admin" in (admin.roles or []) or "*" in role_perms or permission in role_perms:
+    async def _permission_dependency(
+        admin: models.AdminUser = Depends(get_current_admin),
+        db: Session = Depends(get_db),
+    ) -> models.AdminUser:
+        roles = {r.lower() for r in (admin.roles or [])}
+        perms = set(admin.permissions or [])
+
+        role_rows = (
+            db.query(models.UserRole)
+            .filter(models.UserRole.username == admin.username)
+            .all()
+        )
+        for row in role_rows:
+            roles.add((row.role or "").lower())
+            perms.update(row.permissions or [])
+
+        if {"super_admin", "admin"} & roles or "*" in perms or permission in perms:
             return admin
+
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"Missing required permission: {permission}",
