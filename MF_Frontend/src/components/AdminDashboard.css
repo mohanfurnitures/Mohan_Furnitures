@@ -646,3 +646,49 @@
     color: #a62b2b;
     font-size: 0.84rem;
   }
+  /* Desktop font & select contrast polish */
+.catalog-search-input::placeholder {
+  color: #6b5b52;
+}
+
+.inventory-table td {
+  line-height: 1.4;
+}
+
+.inventory-table td select {
+  min-width: 140px;
+  color: #2c221e;
+}
+
+.catalog-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+
+.catalog-search-row .catalog-search-input {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+}
+
+.mobile-edit-catalog-hint {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  .mobile-edit-catalog-hint {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    padding: 9px 10px;
+    border-radius: 8px;
+    border: 1px solid #d9d0c3;
+    background: #f4efe6;
+    color: #4a3b34;
+    font-size: 0.78rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+}

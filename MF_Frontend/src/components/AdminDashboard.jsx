@@ -837,6 +837,17 @@ export default function AdminDashboard({
         </section>
         <DeliverySettingsPanel products={products} />
       </div>
+      <div className="catalog-search-row">
+            <input
+              type="search"
+              className="catalog-search-input"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search by title, SKU, or category"
+              aria-label="Search catalog"
+            />
+            <span className="mobile-edit-catalog-hint">Edit catalog</span>
+          </div>
     </div>
   );
 }
