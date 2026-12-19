@@ -40,3 +40,4 @@ urllib3==2.8.0
 uvicorn==0.54.0
 argon2-cffi
 httpx
+email-validator
