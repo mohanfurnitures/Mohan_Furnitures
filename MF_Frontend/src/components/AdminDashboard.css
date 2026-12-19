@@ -1,516 +1,115 @@
-/* ==========================================================================
-   MOHAN FURNITURES — CATALOG & PRODUCT MEDIA STYLESHEET
-   Palette: Frosty White (#FAF8F5), Warm Ivory (#F4EFE6), Espresso (#2C221E),
-            Antique Gold (#C5A880), Deep Teak (#4A3525)
-   ========================================================================== */
 
-.admin-catalog-shell {
-  min-height: 100vh;
-  background-color: #faf8f5;
-  color: #2c221e;
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-}
+/* ==========================================================
+   MOBILE OVERFLOW & RESPONSIVE LAYOUT FIX
+   Add this at the END of AdminDashboard.css
+   ========================================================== */
 
-/* ---------- Header ---------- */
-.admin-catalog-header {
-  background: #ffffff;
-  padding: 18px 32px;
-  border-bottom: 1px solid #e6dfd5;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-  position: sticky;
-  top: 0;
-  z-index: 10;
-}
-
-.admin-catalog-header h2 {
-  margin: 0;
-  font-size: 1.2rem;
-  font-weight: 700;
-  color: #2c221e;
-}
-
-.admin-catalog-header span {
-  font-size: 0.82rem;
-  color: #78685e;
-}
-
-.admin-header-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.refresh-data-btn {
-  background: #f6f2eb;
-  border: 1px solid #dcd2c4;
-  color: #3d2f29;
-  padding: 8px 16px;
-  border-radius: 8px;
-  font-size: 0.86rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.18s ease;
-}
-
-.refresh-data-btn:hover {
-  background: #ece4d7;
-  border-color: #c5a880;
-}
-
-.storefront-return-btn {
-  background: #2c221e;
-  border: 1px solid #2c221e;
-  color: #f7efe2;
-  padding: 8px 14px;
-  border-radius: 8px;
-  font-size: 0.86rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.18s ease;
-}
-
-.storefront-return-btn:hover {
-  background: #4a3525;
-  border-color: #4a3525;
-}
-
-/* ---------- Split View (Form + Catalog Table) ---------- */
-.erp-split-view {
-  display: grid;
-  grid-template-columns: 420px 1fr;
-  gap: 28px;
-  align-items: start;
-  padding: 28px 32px;
-  max-width: 1440px;
-  margin: 0 auto;
-  box-sizing: border-box;
-}
-
-@media (max-width: 1100px) {
-  .erp-split-view {
-    grid-template-columns: 1fr;
-    padding: 20px 16px;
-  }
-
-  .admin-catalog-header {
-    padding: 14px 16px;
-    flex-wrap: wrap;
-  }
-}
-
-.portal-column {
-  background: #ffffff;
-  border: 1px solid #e6dfd5;
-  border-radius: 12px;
-  padding: 24px;
-  box-shadow: 0 2px 12px rgba(44, 34, 30, 0.03);
-}
-
-.portal-column h3 {
-  margin: 0 0 20px 0;
-  font-size: 1.08rem;
-  font-weight: 700;
-  color: #2c221e;
-  padding-bottom: 12px;
-  border-bottom: 1px solid #f0eae0;
-}
-
-/* ---------- Product Form ---------- */
-.original-admin-form {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.original-admin-form label {
-  display: block;
-  font-size: 0.84rem;
-  font-weight: 600;
-  color: #4a3b34;
-  margin-bottom: -8px;
-}
-
-.original-admin-form input[type="text"],
-.original-admin-form input[type="number"],
-.original-admin-form select,
-.original-admin-form textarea {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 10px 14px;
-  border: 1px solid #d9d0c3;
-  border-radius: 8px;
-  background-color: #fcfbf9;
-  color: #2c221e;
-  font-size: 0.92rem;
-  font-family: inherit;
-  transition: border-color 0.18s ease, box-shadow 0.18s ease;
-}
-
-.original-admin-form input:focus,
-.original-admin-form select:focus,
-.original-admin-form textarea:focus {
-  outline: none;
-  border-color: #8c6239;
-  background-color: #ffffff;
-  box-shadow: 0 0 0 3px rgba(197, 168, 128, 0.25);
-}
-
-.original-admin-form textarea {
-  min-height: 92px;
-  resize: vertical;
-}
-
-.original-admin-form input[type="file"] {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 10px 12px;
-  border: 1px dashed #c5b8a6;
-  border-radius: 8px;
-  background-color: #faf7f2;
-  font-size: 0.86rem;
-  color: #4a3b34;
-  cursor: pointer;
-}
-
-.original-admin-form input[type="file"]::file-selector-button {
-  background: #ede5d8;
-  border: 1px solid #d1c4b2;
-  color: #2c221e;
-  padding: 6px 12px;
-  border-radius: 6px;
-  font-weight: 600;
-  margin-right: 12px;
-  cursor: pointer;
-}
-
-.original-admin-form input[type="file"]::file-selector-button:hover {
-  background: #e2d6c3;
-}
-
-.original-admin-form .admin-product-checkbox {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  color: #4a3b34;
-}
-
-.admin-product-checkbox input {
-  width: auto;
-  margin: 0;
-}
-
-/* ---------- Multi-Angle Thumbnail Previews ---------- */
-.admin-previews-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-  margin-top: 4px;
-}
-
-.admin-thumb-box {
-  position: relative;
-  border: 1px solid #dfd6c9;
-  border-radius: 8px;
-  overflow: hidden;
-  aspect-ratio: 1 / 1;
-  background: #f5f1ea;
-}
-
-.admin-thumb-box img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.cover-badge {
-  position: absolute;
-  top: 6px;
-  left: 6px;
-  background: #2c221e;
-  color: #d6bc94;
-  font-size: 0.68rem;
-  font-weight: 700;
-  padding: 2px 7px;
-  border-radius: 4px;
-  text-transform: uppercase;
-}
-
-.thumb-delete-btn {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  border: none;
-  background: rgba(180, 45, 45, 0.9);
-  color: #ffffff;
-  font-size: 0.72rem;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.thumb-reorder-controls {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  background: rgba(44, 34, 30, 0.78);
-  display: flex;
-  justify-content: space-between;
-  padding: 3px 6px;
-}
-
-.thumb-reorder-controls button {
-  background: transparent;
-  border: none;
-  color: #ffffff;
-  font-size: 0.75rem;
-  cursor: pointer;
-  padding: 2px 6px;
-}
-
-.thumb-reorder-controls button:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-}
-
-/* ---------- Form Action Buttons ---------- */
-.form-action-buttons {
-  display: flex;
-  gap: 10px;
-  margin-top: 6px;
-}
-
-.upload-submit-btn {
-  flex: 1;
-  background: linear-gradient(135deg, #3c2b23 0%, #261b16 100%);
-  color: #f7efe2;
-  border: none;
-  padding: 12px 18px;
-  border-radius: 8px;
-  font-size: 0.92rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.18s ease;
-}
-
-.upload-submit-btn:hover:not(:disabled) {
-  background: linear-gradient(135deg, #4e392e 0%, #2c221e 100%);
-  box-shadow: 0 4px 12px rgba(44, 34, 30, 0.2);
-}
-
-.upload-submit-btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.cancel-edit-btn {
-  background: #f3eee6;
-  border: 1px solid #d5c9b8;
-  color: #4a3b34;
-  padding: 12px 16px;
-  border-radius: 8px;
-  font-size: 0.9rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-/* ---------- Catalog Table ---------- */
-.inventory-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.9rem;
-}
-
-.inventory-table thead tr {
-  background-color: #f7f3ec;
-  border-bottom: 2px solid #e5ddd0;
-}
-
-.inventory-table th {
-  text-align: left;
-  padding: 12px 14px;
-  font-size: 0.78rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
-  color: #6b5b52;
-}
-
-.inventory-table td {
-  padding: 13px 14px;
-  border-bottom: 1px solid #efe9df;
-  color: #2c221e;
-  vertical-align: middle;
-}
-
-.inventory-table tbody tr:hover {
-  background-color: #fcfaf7;
-}
-
-.catalog-search-input {
-  width: 100%;
-  box-sizing: border-box;
-  margin: 0 0 14px;
-  padding: 10px 12px;
-  border: 1px solid #d9d0c3;
-  border-radius: 8px;
-  background-color: #fcfbf9;
-  color: #2c221e;
-  font: inherit;
-}
-
-.catalog-search-input:focus {
-  outline: none;
-  border-color: #8c6239;
-  box-shadow: 0 0 0 3px rgba(197, 168, 128, 0.25);
-}
-
-.product-hidden-badge {
-  display: inline-block;
-  margin-top: 4px;
-  padding: 2px 7px;
-  border-radius: 10px;
-  background: #f3eee6;
-  color: #6b5b52;
-  font-size: 0.7rem;
-  font-weight: 700;
-  text-transform: uppercase;
-}
-
-.catalog-action-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.edit-item-btn,
-.delete-item-btn,
-.toggle-hidden-btn {
-  padding: 6px 12px;
-  border-radius: 6px;
-  font-size: 0.8rem;
-  font-weight: 600;
-  cursor: pointer;
-  border: 1px solid transparent;
-  transition: all 0.15s ease;
-}
-
-.edit-item-btn {
-  background-color: #f3ece0;
-  border-color: #d6c8b4;
-  color: #3d2e26;
-}
-
-.edit-item-btn:hover {
-  background-color: #e6dac6;
-}
-
-.delete-item-btn {
-  background-color: #fdf1f1;
-  border-color: #f0c9c9;
-  color: #a62b2b;
-}
-
-.delete-item-btn:hover {
-  background-color: #fbe0e0;
-}
-
-.toggle-hidden-btn {
-  background-color: #edf3ee;
-  border-color: #c9d9cc;
-  color: #315a3b;
-}
-
-.toggle-hidden-btn:hover:not(:disabled) {
-  background-color: #dcebdd;
-}
-
-.toggle-hidden-btn.is-hidden {
-  background-color: #f3eee6;
-  border-color: #d5c9b8;
-  color: #4a3b34;
-}
-
-.catalog-action-buttons button:disabled {
-  cursor: wait;
-  opacity: 0.65;
-}
-
-/* ---------- Admin Login Gate ---------- */
-.admin-login-shell {
-  box-sizing: border-box;
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background-color: #faf8f5;
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-}
-
-.admin-login-card {
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 400px;
-  background: #ffffff;
-  border: 1px solid #e6dfd5;
-  border-radius: 14px;
-  padding: 28px;
-  box-shadow: 0 8px 24px rgba(44, 34, 30, 0.06);
-}
-
-.admin-login-header {
-  margin-bottom: 20px;
-}
-
-.admin-login-kicker {
-  display: inline-block;
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 1px;
-  color: #8c6239;
-  margin-bottom: 4px;
-}
-
-.admin-login-header h2 {
-  margin: 0 0 6px;
-  font-size: 1.35rem;
-  color: #2c221e;
-}
-
-.admin-login-header p {
-  margin: 0;
-  font-size: 0.86rem;
-  color: #6b5b52;
-}
-
-.admin-login-card .original-admin-form input[type="password"] {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 10px 14px;
-  border: 1px solid #d9d0c3;
-  border-radius: 8px;
-  background-color: #fcfbf9;
-  color: #2c221e;
-  font-size: 0.92rem;
-  font-family: inherit;
-}
-
-.admin-login-error {
-  margin: 0;
-  padding: 8px 12px;
-  border-radius: 8px;
-  background: #fdf1f1;
-  border: 1px solid #f0c9c9;
-  color: #a62b2b;
-  font-size: 0.84rem;
-}
+   html,
+   body,
+   #root {
+     width: 100%;
+     min-width: 0;
+     margin: 0;
+   }
+   
+   .admin-catalog-shell,
+   .admin-login-shell {
+     width: 100%;
+     max-width: 100%;
+     min-width: 0;
+   }
+   
+   @media (max-width: 768px) {
+     .admin-catalog-header {
+       width: 100%;
+       min-width: 0;
+       flex-direction: column;
+       align-items: stretch;
+     }
+   
+     .admin-catalog-header > div:first-child {
+       width: 100%;
+       flex: none;
+     }
+   
+     .admin-header-actions {
+       width: 100%;
+       min-width: 0;
+       display: grid;
+       grid-template-columns: repeat(2, minmax(0, 1fr));
+       align-items: stretch;
+     }
+   
+     .admin-stock-control {
+       grid-column: 1 / -1;
+       width: 100%;
+       min-width: 0;
+       display: flex;
+       flex-wrap: wrap;
+       justify-content: space-between;
+     }
+   
+     .admin-stock-control select {
+       flex: 1 1 140px;
+       width: auto;
+       min-width: 0;
+     }
+   
+     .admin-header-actions .refresh-data-btn,
+     .admin-header-actions .storefront-return-btn {
+       width: 100%;
+       min-width: 0;
+       white-space: normal;
+     }
+   
+     .admin-header-actions .storefront-return-btn {
+       grid-column: 1 / -1;
+     }
+   
+     .erp-split-view {
+       display: grid;
+       grid-template-columns: minmax(0, 1fr);
+       width: 100%;
+       max-width: 100%;
+       min-width: 0;
+       padding: 12px;
+       gap: 14px;
+     }
+   
+     .portal-column {
+       width: 100%;
+       max-width: 100%;
+       min-width: 0;
+       padding: 14px;
+     }
+   
+     .original-admin-form,
+     .original-admin-form input,
+     .original-admin-form select,
+     .original-admin-form textarea {
+       width: 100%;
+       max-width: 100%;
+       min-width: 0;
+     }
+   
+     .inventory-table-wrap {
+       display: block;
+       width: 100%;
+       max-width: 100%;
+       overflow-x: auto;
+       -webkit-overflow-scrolling: touch;
+     }
+   
+     .inventory-table {
+       min-width: 620px;
+     }
+   
+     .form-action-buttons {
+       flex-direction: column;
+     }
+   
+     .form-action-buttons button {
+       width: 100%;
+     }
+   }
+   
