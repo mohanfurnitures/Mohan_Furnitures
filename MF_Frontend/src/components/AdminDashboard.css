@@ -153,17 +153,71 @@
       gap: 8px;
     }
   
-    .inventory-table {
+    .inventory-table,
+    .inventory-table tbody,
+    .inventory-table tr,
+    .inventory-table td {
       display: block;
       width: 100%;
-      overflow-x: auto;
-      -webkit-overflow-scrolling: touch;
+      box-sizing: border-box;
     }
   
-    .inventory-table th,
+    .inventory-table thead {
+      display: none;
+    }
+  
+    .inventory-table tr {
+      border: 1px solid #e6dfd5;
+      border-radius: 10px;
+      background: #fcfaf7;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+  
+    .inventory-table tr:last-child {
+      margin-bottom: 0;
+    }
+  
     .inventory-table td {
-      padding: 10px;
-      white-space: nowrap;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 0;
+      border-bottom: 1px solid #efe9df;
+      text-align: right;
+    }
+  
+    .inventory-table td:last-child {
+      border-bottom: none;
+      padding-bottom: 0;
+      justify-content: flex-start;
+    }
+  
+    .inventory-table td::before {
+      content: attr(data-label);
+      font-size: 0.74rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: #6b5b52;
+      text-align: left;
+      flex-shrink: 0;
+    }
+  
+    .inventory-table td:first-child {
+      flex-direction: column;
+      align-items: flex-start;
+      text-align: left;
+      gap: 4px;
+    }
+  
+    .inventory-table td select {
+      max-width: 190px;
+    }
+  
+    .catalog-action-buttons {
+      width: 100%;
     }
   }
   
