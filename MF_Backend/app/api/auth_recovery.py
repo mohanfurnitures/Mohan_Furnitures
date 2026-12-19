@@ -2,7 +2,7 @@
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 
-from app.auth_2 import (
+from app.auth import (
     request_admin_password_reset,
     request_admin_username_reminder,
     reset_admin_password_with_token,
@@ -46,3 +46,4 @@ def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db))
             detail="Invalid or expired reset token.",
         )
     return {"message": "Password updated. You can now sign in."}
+
