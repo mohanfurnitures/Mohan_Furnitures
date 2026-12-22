@@ -5,7 +5,6 @@ import './ProductViewer.css';
 const STATIC_ORIGIN = (
   import.meta.env?.VITE_API_URL || 'http://127.0.0.1:8000'
 ).replace(/\/+$/, '');
-const WHATSAPP_NUMBER = '919840012345';
 const GST_RATE = 18;
 
 const PLACEHOLDER_IMAGE =
@@ -69,19 +68,6 @@ const getProductImages = (product) => {
   return unique.length > 0 ? unique : [PLACEHOLDER_IMAGE];
 };
 
-const getProductVideos = (product) => {
-  const candidates = [
-    product?.video_url,
-    ...(Array.isArray(product?.videos) ? product.videos : []),
-  ];
-
-  const resolved = candidates
-    .map(resolveMediaUrl)
-    .filter(Boolean);
-
-  return [...new Set(resolved)];
-};
-
 const extractSpecifications = (product) => {
   if (Array.isArray(product?.specifications) && product.specifications.length > 0) {
     return product.specifications
@@ -119,7 +105,6 @@ export default function ProductViewer({
   onToggleWishlist,
 }) {
   const galleryImages = getProductImages(product);
-  const videos = getProductVideos(product);
   const finishes = extractFinishes(product);
   const specifications = extractSpecifications(product);
   const variants = Array.isArray(product?.variants) ? product.variants : [];
@@ -172,13 +157,15 @@ export default function ProductViewer({
     }
   };
   const mediaTab = viewState.mediaTab;
-  const activeVideoIdx = viewState.activeVideoIdx;
   const isZoomed = viewState.isZoomed;
   const zoomLevel = viewState.zoomLevel;
   const rotationAngle = viewState.rotationAngle;
   const is360Mode = viewState.is360Mode;
   const [zoomPos, setZoomPos] = useState({ x: 50, y: 50 });
-  const resolvedOosMode = product?.outOfStockMode || (typeof window !== 'undefined' && localStorage.getItem('mf_out_of_stock_mode')) || 'hide';
+  const resolvedOosMode =
+    product?.outOfStockMode ||
+    (typeof window !== 'undefined' && localStorage.getItem('mf_out_of_stock_mode')) ||
+    'hide';
 
   const updateProductView = (update) => {
     setProductViewState((previous) => {
@@ -194,15 +181,6 @@ export default function ProductViewer({
       activeSlide:
         typeof value === 'function' ? value(current.activeSlide) : value,
     }));
-  const setMediaTab = (tab) =>
-    updateProductView({
-      mediaTab: tab,
-      isZoomed: false,
-      zoomLevel: 100,
-      is360Mode: false,
-    });
-  const setActiveVideoIdx = (idx) =>
-    updateProductView({ activeVideoIdx: idx });
   const setIsZoomed = (value) => updateProductView({ isZoomed: value });
   const setZoomLevel = (value) =>
     updateProductView((current) => ({
@@ -315,7 +293,7 @@ export default function ProductViewer({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  }, [galleryImages.length, is360Mode, mediaTab, onClose, product]);
 
   const handlePointerDown = (e) => {
     if (mediaTab !== 'photos' || isZoomed || (e.target instanceof Element && e.target.closest('button'))) return;
@@ -431,7 +409,6 @@ export default function ProductViewer({
 
   const currentSlide = Math.min(activeSlide, galleryImages.length - 1);
   const baseImage = galleryImages[currentSlide];
-  const currentVideoUrl = videos[Math.min(activeVideoIdx, Math.max(0, videos.length - 1))];
   const isChairOrTable =
     productTitle.toLowerCase().includes('chair') ||
     productTitle.toLowerCase().includes('table');
@@ -464,157 +441,166 @@ export default function ProductViewer({
     onClose();
   };
 
-
   return (
     <div className="viewer-overlay" onClick={onClose}>
       <div className="viewer-container" onClick={(e) => e.stopPropagation()}>
-        <button type="button" className="close-btn" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.preventDefault(); e.stopPropagation(); onClose?.(); }} aria-label="Close modal">
+        <button
+          type="button"
+          className="close-btn"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onClose?.();
+          }}
+          aria-label="Close modal"
+        >
           ✕
         </button>
 
         <div className="viewer-grid">
           {/* Left Column: Photo Gallery, MP4 Video & 360 Turntable Stage */}
           <div className="gallery-column">
-                <div
-                  className={`gallery-main-row ${galleryImages.length <= 1 ? 'single-image' : ''}`}
-                >
-                  {galleryImages.length > 1 && (
-                    <div className="thumbnail-rail">
-                      {galleryImages.map((imgSrc, idx) => (
-                        <button
-                          key={idx}
-                          className={`thumb-btn ${currentSlide === idx && !is360Mode ? 'active' : ''}`}
-                          type="button"
-                          aria-label={`Show image ${idx + 1} of ${galleryImages.length}`}
-                          onClick={() => selectSlide(idx)}
-                        >
-                          <img
-                            src={imgSrc}
-                            alt=""
-                            onError={handleImageError}
-                            draggable={false}
-                          />
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  <div
-                    className={`visual-stage ${isZoomed ? 'zoomed' : ''} ${
-                      isDragging ? 'is-dragging' : ''
-                    } ${is360Mode ? 'turntable-active-stage' : ''} ${
-                      isChairPulledOut ? 'chair-pulled-out' : ''
-                    }`}
-                    onPointerDown={handlePointerDown}
-                    onPointerMove={handlePointerMove}
-                    onPointerUp={handlePointerUp}
-                    onPointerCancel={() => setIsDragging(false)}
-                  >
-                    <div className="slide-counter-badge">
-                      {is360Mode
-                        ? `360° Angle ${currentSlide + 1} / ${galleryImages.length}`
-                        : `${currentSlide + 1} / ${galleryImages.length}`}
-                    </div>
-
-                    {is360Mode && (
-                      <div className="turntable-mode-badge">
-                        <span>🔄 Drag to Rotate 360°</span>
-                      </div>
-                    )}
-
-                    {isOutOfStock && (
-                      <div className="out-of-stock-badge">Out of Stock</div>
-                    )}
-
-                    {galleryImages.length > 1 && (
-                      <>
-                        <button type="button" className="slide-arrow left" onClick={prevSlide} aria-label="Previous image">
-                          ‹
-                        </button>
-                        <button type="button" className="slide-arrow right" onClick={nextSlide} aria-label="Next image">
-                          ›
-                        </button>
-                      </>
-                    )}
-
-                      <div
-                      className="image-wrapper"
-                      onMouseMove={handleImageMouseMove}
-                      onClick={() => {
-                        if (didSwipeRef.current || is360Mode) {
-                          didSwipeRef.current = false;
-                          return;
-                        }
-                        const nextZoom = !isZoomed;
-                        setIsZoomed(nextZoom);
-                        setZoomLevel(nextZoom ? 200 : 100);
-                      }}
+            <div
+              className={`gallery-main-row ${galleryImages.length <= 1 ? 'single-image' : ''}`}
+            >
+              {galleryImages.length > 1 && (
+                <div className="thumbnail-rail">
+                  {galleryImages.map((imgSrc, idx) => (
+                    <button
+                      key={idx}
+                      className={`thumb-btn ${currentSlide === idx && !is360Mode ? 'active' : ''}`}
+                      type="button"
+                      aria-label={`Show image ${idx + 1} of ${galleryImages.length}`}
+                      onClick={() => selectSlide(idx)}
                     >
                       <img
-                        src={baseImage || PLACEHOLDER_IMAGE}
-                        alt={productTitle}
-                        draggable={false}
-                        loading="eager"
+                        src={imgSrc}
+                        alt=""
                         onError={handleImageError}
-                        className="product-interactive-img"
-                        style={{
-                          '--zoom-factor': isZoomed ? zoomLevel / 100 : 1,
-                          '--rotation-angle': `${rotationAngle}deg`,
-                          transformOrigin: `${zoomPos.x}% ${zoomPos.y}%`,
-                        }}
+                        draggable={false}
                       />
-                    </div>
+                    </button>
+                  ))}
+                </div>
+              )}
 
-                    {galleryImages.length > 1 && !is360Mode && (
-                      <div className="slide-dots">
-                        {galleryImages.map((_, idx) => (
-                          <button
-                            key={idx}
-                            type="button"
-                            className={`dot ${currentSlide === idx ? 'active' : ''}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              selectSlide(idx);
-                            }}
-                            aria-label={`Go to slide ${idx + 1}`}
-                          />
-                        ))}
-                      </div>
-                    )}
-                  </div>
+              <div
+                className={`visual-stage ${isZoomed ? 'zoomed' : ''} ${
+                  isDragging ? 'is-dragging' : ''
+                } ${is360Mode ? 'turntable-active-stage' : ''} ${
+                  isChairPulledOut ? 'chair-pulled-out' : ''
+                }`}
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerCancel={() => setIsDragging(false)}
+              >
+                <div className="slide-counter-badge">
+                  {is360Mode
+                    ? `360° Angle ${currentSlide + 1} / ${galleryImages.length}`
+                    : `${currentSlide + 1} / ${galleryImages.length}`}
                 </div>
 
-                {/* Bottom Inspection & 360 Mode Toolbar */}
-                <div className="viewer-toolbar">
-                  <div className="control-group gallery-navigation">
-                    <button
-                      type="button"
-                      className={`toolbar-btn mode-toggle-btn ${is360Mode ? 'active-360' : ''}`}
-                      onClick={() => setIs360Mode(!is360Mode)}
-                      title="Toggle 360 Degree Turntable View"
-                    >
-                      {is360Mode ? '🖼️ Standard View' : '🔄 360° Turntable'}
-                    </button>
+                {is360Mode && (
+                  <div className="turntable-mode-badge">
+                    <span>🔄 Drag to Rotate 360°</span>
                   </div>
+                )}
 
-                  <div className="control-group gallery-navigation">
-                    <button type="button" className="toolbar-btn" onClick={prevSlide} disabled={galleryImages.length <= 1}>
-                      ‹ Prev
-                    </button>
-                    <span className="slide-hint">
-                      {is360Mode ? 'Drag image horizontally to rotate' : 'Click image to zoom grain'}
-                    </span>
-                    <button type="button" className="toolbar-btn" onClick={nextSlide} disabled={galleryImages.length <= 1}>
-                      Next ›
-                    </button>
-                  </div>
+                {isOutOfStock && (
+                  <div className="out-of-stock-badge">Out of Stock</div>
+                )}
 
-                  <div className="control-group zoom-group">
-                    <button type="button" className="toolbar-btn" onClick={handleZoomOut} disabled={is360Mode}>−</button>
-                    <span className="zoom-label">{is360Mode ? '360°' : `${zoomLevel}%`}</span>
-                    <button type="button" className="toolbar-btn" onClick={handleZoomIn} disabled={is360Mode}>+</button>
-                  </div>
+                {galleryImages.length > 1 && (
+                  <>
+                    <button type="button" className="slide-arrow left" onClick={prevSlide} aria-label="Previous image">
+                      ‹
+                    </button>
+                    <button type="button" className="slide-arrow right" onClick={nextSlide} aria-label="Next image">
+                      ›
+                    </button>
+                  </>
+                )}
+
+                <div
+                  className="image-wrapper"
+                  onMouseMove={handleImageMouseMove}
+                  onClick={() => {
+                    if (didSwipeRef.current || is360Mode) {
+                      didSwipeRef.current = false;
+                      return;
+                    }
+                    const nextZoom = !isZoomed;
+                    setIsZoomed(nextZoom);
+                    setZoomLevel(nextZoom ? 200 : 100);
+                  }}
+                >
+                  <img
+                    src={baseImage || PLACEHOLDER_IMAGE}
+                    alt={productTitle}
+                    draggable={false}
+                    loading="eager"
+                    onError={handleImageError}
+                    className="product-interactive-img"
+                    style={{
+                      '--zoom-factor': isZoomed ? zoomLevel / 100 : 1,
+                      '--rotation-angle': `${rotationAngle}deg`,
+                      transformOrigin: `${zoomPos.x}% ${zoomPos.y}%`,
+                    }}
+                  />
                 </div>
+
+                {galleryImages.length > 1 && !is360Mode && (
+                  <div className="slide-dots">
+                    {galleryImages.map((_, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        className={`dot ${currentSlide === idx ? 'active' : ''}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          selectSlide(idx);
+                        }}
+                        aria-label={`Go to slide ${idx + 1}`}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Bottom Inspection & 360 Mode Toolbar */}
+            <div className="viewer-toolbar">
+              <div className="control-group gallery-navigation">
+                <button
+                  type="button"
+                  className={`toolbar-btn mode-toggle-btn ${is360Mode ? 'active-360' : ''}`}
+                  onClick={() => setIs360Mode(!is360Mode)}
+                  title="Toggle 360 Degree Turntable View"
+                >
+                  {is360Mode ? '🖼️ Standard View' : '🔄 360° Turntable'}
+                </button>
+              </div>
+
+              <div className="control-group gallery-navigation">
+                <button type="button" className="toolbar-btn" onClick={prevSlide} disabled={galleryImages.length <= 1}>
+                  ‹ Prev
+                </button>
+                <span className="slide-hint">
+                  {is360Mode ? 'Drag image horizontally to rotate' : 'Click image to zoom grain'}
+                </span>
+                <button type="button" className="toolbar-btn" onClick={nextSlide} disabled={galleryImages.length <= 1}>
+                  Next ›
+                </button>
+              </div>
+
+              <div className="control-group zoom-group">
+                <button type="button" className="toolbar-btn" onClick={handleZoomOut} disabled={is360Mode}>−</button>
+                <span className="zoom-label">{is360Mode ? '360°' : `${zoomLevel}%`}</span>
+                <button type="button" className="toolbar-btn" onClick={handleZoomIn} disabled={is360Mode}>+</button>
+              </div>
+            </div>
           </div>
 
           {/* Right Column: Pricing, Stock, Delivery, Specs, Finishes & Actions */}
@@ -686,7 +672,7 @@ export default function ProductViewer({
                   color: '#6b6257',
                 }}
               >
-                {rawOfferPrice > 0 ? 'Offer base' : 'Base price'}: {formatWholeINR(activeBasePrice)} + {GST_RATE}% GST ({formatINR(derivedGstInclusivePrice)}) rounded to 999 ? Incl. of GST ? Excl. of delivery charges
+                {rawOfferPrice > 0 ? 'Offer base' : 'Base price'}: {formatWholeINR(activeBasePrice)} + {GST_RATE}% GST ({formatINR(derivedGstInclusivePrice)}) rounded to 999 · Incl. of GST · Excl. of delivery charges
               </div>
 
               {savingsAmount > 0 && (
@@ -801,7 +787,7 @@ export default function ProductViewer({
               </div>
             )}
 
-                        <DeliveryChecker
+            <DeliveryChecker
               items={[{ product, quantity: 1 }]}
               orderSubtotal={activeBasePrice}
             />
@@ -883,23 +869,9 @@ export default function ProductViewer({
               <button
                 type="button"
                 className="finish-pill"
-                style={{ width: '100%', fontWeight: 600, whiteSpace: 'nowrap', fontSize: '0.82rem', padding: '9px 10px' }}
-                onClick={() => {
-                }}
-              >
-              </button>
-              <button
-                type="button"
-                className="finish-pill"
                 style={{
                   width: '100%',
                   fontWeight: 600,
-                  whiteSpace: 'nowrap',
-                  fontSize: '0.82rem',
-                  padding: '9px 10px',
-                  whiteSpace: 'nowrap',
-                  fontSize: '0.82rem',
-                  padding: '9px 10px',
                   whiteSpace: 'nowrap',
                   fontSize: '0.82rem',
                   padding: '9px 10px',
@@ -911,7 +883,6 @@ export default function ProductViewer({
                 {linkCopied ? '✓ Link Copied' : '🔗 Share Link'}
               </button>
             </div>
-
 
             <div className="craft-badge">
               <span>70+ years of teak craftsmanship • Virugambakkam, Chennai</span>

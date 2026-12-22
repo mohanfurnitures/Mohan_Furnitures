@@ -19,6 +19,7 @@ const extractedUrl =
 const API_ORIGIN = extractedUrl.replace(/\/+$/, '');
 
 const WHATSAPP_NUMBER = '919080983581';
+const CART_STORAGE_KEY = 'mf_cart';
 
 const GST_RATE = 18;
 const formatINR = (value) =>
@@ -120,6 +121,36 @@ const getSearchTokens = (value) =>
   normalizeSearchText(value).match(/[a-z0-9]+/g)?.map(normalizeSearchToken) || [];
 const getCartItemKey = (item) =>
   `${item.id}-${item.selectedVariant?.id ?? 'base'}-${item.selectedFinish ?? ''}`;
+
+const loadPersistedCart = () => {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(CART_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item) => item && item.id != null && Number(item.quantity || 0) > 0)
+      .map((item) => ({
+        ...item,
+        quantity: Math.max(1, Math.floor(Number(item.quantity))),
+        price: Number(item.price || 0),
+      }));
+  } catch {
+    return [];
+  }
+};
+
+const savePersistedCart = (items) => {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!Array.isArray(items) || items.length === 0) {
+      localStorage.removeItem(CART_STORAGE_KEY);
+    } else {
+      localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(items));
+    }
+  } catch {}
+};
 
 const inferCategory = (product) => {
   const text = `${product.title || ''} ${product.name || ''} ${product.category || ''} ${product.group_name || ''} ${product.product_code || ''} ${product.sku || ''} ${product.description || ''}`.toLowerCase();
@@ -277,7 +308,7 @@ export default function Storefront() {
   const categoryRef = useRef(null);
   const dealsRef = useRef(null);
 
-  const [cart, setCart] = useState([]);
+  const [cart, setCart] = useState(() => loadPersistedCart());
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState(null);
 
@@ -302,17 +333,27 @@ export default function Storefront() {
   const [checkoutErrors, setCheckoutErrors] = useState({});
 
   useEffect(() => {
-    const syncMode = () => {
+    savePersistedCart(cart);
+  }, [cart]);
+
+  useEffect(() => {
+    const syncStorage = (e) => {
+      if (e && e.key && e.key !== CART_STORAGE_KEY && e.key !== 'mf_out_of_stock_mode') {
+        return;
+      }
       try {
         const saved = localStorage.getItem('mf_out_of_stock_mode');
         if (['hide', 'enquire', 'notify'].includes(saved)) setOutOfStockMode(saved);
       } catch {}
+      if (!e || e.key === CART_STORAGE_KEY) {
+        setCart(loadPersistedCart());
+      }
     };
-    window.addEventListener('storage', syncMode);
-    window.addEventListener('focus', syncMode);
+    window.addEventListener('storage', syncStorage);
+    window.addEventListener('focus', syncStorage);
     return () => {
-      window.removeEventListener('storage', syncMode);
-      window.removeEventListener('focus', syncMode);
+      window.removeEventListener('storage', syncStorage);
+      window.removeEventListener('focus', syncStorage);
     };
   }, []);
 
@@ -546,20 +587,21 @@ export default function Storefront() {
     setCart((prev) => {
       const targetKey = getCartItemKey(normalizedItem);
       const existing = prev.find((item) => getCartItemKey(item) === targetKey);
-      if (existing) {
-        return prev.map((item) =>
-          getCartItemKey(item) === targetKey ? { ...item, quantity: item.quantity + 1 } : item
-        );
-      }
-      return [...prev, normalizedItem];
+      const next = existing
+        ? prev.map((item) =>
+            getCartItemKey(item) === targetKey ? { ...item, quantity: item.quantity + 1 } : item
+          )
+        : [...prev, normalizedItem];
+      savePersistedCart(next);
+      return next;
     });
     setCartNotice(`Added "${resolvedTitle}" to cart.`);
     setIsCartOpen(true);
   };
 
   const updateQuantity = (itemKey, delta) => {
-    setCart((prev) =>
-      prev
+    setCart((prev) => {
+      const next = prev
         .map((item) => {
           if (getCartItemKey(item) === itemKey) {
             const nextQty = item.quantity + delta;
@@ -567,8 +609,10 @@ export default function Storefront() {
           }
           return item;
         })
-        .filter(Boolean)
-    );
+        .filter(Boolean);
+      savePersistedCart(next);
+      return next;
+    });
   };
 
   const handleImageFallback = (e) => {
@@ -725,6 +769,7 @@ export default function Storefront() {
               if (verifyRes.data.order_reference) setOrderRef(verifyRes.data.order_reference);
               setCheckoutStep(2);
               setCart([]);
+              savePersistedCart([]);
               setCartNotice('');
             }
           } catch (err) {
@@ -1695,6 +1740,7 @@ export default function Storefront() {
                     type="button"
                     onClick={() => {
                       setCart([]);
+                      savePersistedCart([]);
                       setOrderRef('');
                       setLastConfirmedOrder(null);
                       setIsCheckoutOpen(false);
