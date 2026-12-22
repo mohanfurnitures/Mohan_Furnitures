@@ -635,7 +635,66 @@ export default function Storefront() {
 
   const addressPinMatch = String(customerInfo.address || '').match(/\b([1-9]\d{5})\b/);
   const savedPin = addressPinMatch?.[1] || checkedPincode || '';
+  const hasValidPincode = /^[1-9]\d{5}$/.test(savedPin);
+const isPinRequiredForCheckout = fulfillmentMode === 'delivery' && !hasValidPincode;
 
+{isZoneEnquiryRequired ? (
+  <a
+    href={buildTransportWhatsappUrl({ pincode: savedPin, items: cart, config: deliveryConfig })}
+    target="_blank"
+    rel="noopener noreferrer"
+    style={{ display: 'block', textAlign: 'center', width: '100%', background: '#25D366', color: '#FFFFFF', textDecoration: 'none', padding: '13px', borderRadius: '8px', fontWeight: '700', fontSize: '0.96rem' }}
+  >
+    Enquire on WhatsApp for Checkout →
+  </a>
+) : (
+  <>
+    {isPinRequiredForCheckout && (
+      <div
+        role="alert"
+        style={{
+          marginBottom: '8px',
+          padding: '8px 10px',
+          borderRadius: '8px',
+          background: '#FEF2F2',
+          border: '1px solid #FECACA',
+          color: '#991B1B',
+          fontSize: '0.79rem',
+          fontWeight: 600,
+        }}
+      >
+        Enter and check a valid 6-digit PIN code above (or switch to Free Showroom Pickup) to checkout.
+      </div>
+    )}
+    <button
+      type="button"
+      disabled={isPinRequiredForCheckout}
+      onClick={() => {
+        if (isPinRequiredForCheckout) {
+          setCartNotice('Please enter a valid 6-digit PIN code before checkout.');
+          return;
+        }
+        setCartNotice('');
+        setIsCartOpen(false);
+        setIsCheckoutOpen(true);
+        setCheckoutStep(1);
+      }}
+      style={{
+        width: '100%',
+        background: isPinRequiredForCheckout ? '#9CA3AF' : 'var(--mf-accent)',
+        color: '#FFFFFF',
+        border: 'none',
+        padding: '13px',
+        borderRadius: '8px',
+        fontWeight: '600',
+        fontSize: '1rem',
+        cursor: isPinRequiredForCheckout ? 'not-allowed' : 'pointer',
+      }}
+    >
+      Proceed to Checkout →
+    </button>
+  </>
+)}
   const activeQuote =
     deliveryQuote ||
     calculatePincodeDeliveryQuote({
