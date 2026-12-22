@@ -225,37 +225,41 @@ const validatePhoneWithCountry = (dialCode, rawPhone) => {
   return '';
 };
 
-const validateAddress = (rawAddress, { fulfillment = 'delivery', verifiedPin = '' } = {}) => {
-  const cleaned = String(rawAddress || '').trim().replace(/\s+/g, ' ');
-  if (fulfillment === 'pickup') {
-    if (!cleaned) return '';
-    return cleaned.length < 3 ? 'Enter brief pickup notes or leave blank.' : '';
+const composeShippingAddress = (info, pin) => {
+  const parts = [
+    info.doorNo?.trim() ? `Door/Plot ${info.doorNo.trim()}` : '',
+    info.floorNo?.trim() ? `Floor ${info.floorNo.trim()}` : '',
+    info.address?.trim().replace(/\s+/g, ' ') || '',
+  ].filter(Boolean);
+  const combined = parts.join(', ');
+  if (pin && !/\b[1-9]\d{5}\b/.test(combined)) {
+    return combined ? `${combined} - ${pin}` : `PIN ${pin}`;
   }
-  if (!cleaned && !/^[1-9]\d{5}$/.test(verifiedPin)) {
-    return 'Delivery address is required.';
-  }
-  const effective = /^[1-9]\d{5}$/.test(verifiedPin) && !/\b[1-9]\d{5}\b/.test(cleaned)
-    ? `${cleaned} ${verifiedPin}`.trim()
-    : cleaned;
-  if (effective.length < 15) {
-    return 'Please enter street, door/house no., and area details.';
-  }
-  const words = effective.split(/[\s,.-]+/).filter(Boolean);
-  if (words.length < 3 || !/[a-zA-Z]{2,}/.test(effective) || !/\d/.test(effective)) {
-    return 'Include house/plot number, street, and area.';
-  }
-  return '';
+  return combined;
 };
 
-const validateCheckoutForm = (info, dialCode, addressOpts) => {
+const validateCheckoutForm = (info, dialCode, { fulfillment = 'delivery', verifiedPin = '' } = {}) => {
   const errors = {};
   if (!info.name?.trim() || info.name.trim().length < 2 || !/[a-zA-Z]{2,}/.test(info.name.trim())) {
     errors.name = 'Please enter a valid customer name.';
   }
   const phoneErr = validatePhoneWithCountry(dialCode, info.phone);
   if (phoneErr) errors.phone = phoneErr;
-  const addrErr = validateAddress(info.address, addressOpts);
-  if (addrErr) errors.address = addrErr;
+
+  if (fulfillment === 'delivery') {
+    if (!/^[1-9]\d{5}$/.test(verifiedPin)) {
+      errors.address = 'A valid 6-digit PIN code is required for delivery.';
+    }
+    if (!info.doorNo?.trim()) {
+      errors.doorNo = 'Door / House / Plot number is required.';
+    }
+    const cleaned = String(info.address || '').trim().replace(/\s+/g, ' ');
+    if (!cleaned || cleaned.length < 6 || !/[a-zA-Z]{2,}/.test(cleaned)) {
+      errors.address = 'Street, apartment, and area details are required.';
+    }
+  } else if (info.address?.trim() && info.address.trim().length < 3) {
+    errors.address = 'Enter brief pickup notes or leave blank.';
+  }
   return errors;
 };
 
@@ -340,21 +344,14 @@ export default function Storefront() {
   const [lastConfirmedOrder, setLastConfirmedOrder] = useState(null);
   const [submittingCheckout, setSubmittingCheckout] = useState(false);
   const [countryCode, setCountryCode] = useState('+91');
-  const [customerInfo, setCustomerInfo] = useState({ name: '', phone: '', address: '' });
+  const [customerInfo, setCustomerInfo] = useState({
+    name: '',
+    phone: '',
+    doorNo: '',
+    floorNo: '',
+    address: '',
+  });
   const [checkoutErrors, setCheckoutErrors] = useState({});
-
-  // Auto-seed the verified PIN once when opening checkout in delivery mode if address has no PIN yet.
-  useEffect(() => {
-    if (!isCheckoutOpen || fulfillmentMode !== 'delivery' || !checkedPincode) return;
-    setCustomerInfo((prev) => {
-      if (/\b[1-9]\d{5}\b/.test(prev.address || '')) return prev;
-      const trimmed = (prev.address || '').trim();
-      return {
-        ...prev,
-        address: trimmed ? `${trimmed} - ${checkedPincode}` : `PIN: ${checkedPincode}`,
-      };
-    });
-  }, [isCheckoutOpen, fulfillmentMode, checkedPincode]);
 
   useEffect(() => {
     savePersistedCart(cart);
@@ -715,13 +712,6 @@ export default function Storefront() {
   const handleCheckoutSubmit = (e) => {
     e.preventDefault();
     if (!cart.length) return;
-    if (fulfillmentMode === 'delivery' && !/^[1-9]\d{5}$/.test(savedPin)) {
-      setCheckoutErrors((prev) => ({
-        ...prev,
-        address: 'A valid 6-digit PIN code is required for delivery.',
-      }));
-      return;
-    }
     if (isZoneEnquiryRequired) {
       window.open(
         buildTransportWhatsappUrl({
@@ -740,12 +730,13 @@ export default function Storefront() {
     });
     setCheckoutErrors(errors);
     if (Object.keys(errors).length > 0) return;
+
     const { e164 } = buildE164Phone(countryCode, customerInfo.phone);
-    const cleanedAddress = customerInfo.address.trim().replace(/\s+/g, ' ');
     const finalAddress =
-      fulfillmentMode === 'delivery' && savedPin && !/\b[1-9]\d{5}\b/.test(cleanedAddress)
-        ? `${cleanedAddress} - ${savedPin}`
-        : cleanedAddress;
+      fulfillmentMode === 'pickup'
+        ? customerInfo.address.trim().replace(/\s+/g, ' ') || 'Showroom Pickup - Virugambakkam'
+        : composeShippingAddress(customerInfo, savedPin);
+
     handleRazorpayPayment({
       ...customerInfo,
       name: customerInfo.name.trim(),
@@ -766,6 +757,8 @@ export default function Storefront() {
         customer_name: info.name.trim(),
         customer_phone: info.phone.trim(),
         shipping_address: info.address.trim(),
+        door_no: info.doorNo?.trim() || null,
+        floor_no: info.floorNo?.trim() || null,
         fulfillment: fulfillmentMode,
         delivery_zone: fulfillmentMode === 'delivery' ? activeQuote?.zone?.id || null : null,
         pincode: fulfillmentMode === 'delivery' ? savedPin : null,
@@ -1698,41 +1691,91 @@ export default function Storefront() {
                     )}
                   </div>
 
-                  <div>
-                    <label
-                      htmlFor="mf-checkout-address"
-                      style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '6px', color: '#241E18' }}
-                    >
-                      {fulfillmentMode === 'pickup' ? 'Contact / Pickup Notes' : 'Street, Door No. & Area'}{' '}
-                      {fulfillmentMode === 'delivery' && (
-                        <span style={{ fontWeight: 500, color: '#246B3B' }}>
-                          (PIN {savedPin || 'pending'} verified)
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                      <div>
+                        <label
+                          htmlFor="mf-checkout-door"
+                          style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '6px', color: '#241E18' }}
+                        >
+                          Door / House No. {fulfillmentMode === 'delivery' && <span style={{ color: '#B91C1C' }}>*</span>}
+                        </label>
+                        <input
+                          id="mf-checkout-door"
+                          type="text"
+                          placeholder="e.g. 43, Plot 12"
+                          value={customerInfo.doorNo}
+                          onChange={(e) => {
+                            setCustomerInfo({ ...customerInfo, doorNo: e.target.value });
+                            if (checkoutErrors.doorNo) setCheckoutErrors((p) => ({ ...p, doorNo: '' }));
+                          }}
+                          className={`mf-checkout-input ${checkoutErrors.doorNo ? 'mf-checkout-error' : ''}`}
+                        />
+                        {checkoutErrors.doorNo && (
+                          <span style={{ display: 'block', marginTop: '4px', color: '#B91C1C', fontSize: '0.78rem' }}>
+                            {checkoutErrors.doorNo}
+                          </span>
+                        )}
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="mf-checkout-floor"
+                          style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '6px', color: '#241E18' }}
+                        >
+                          Floor No.
+                        </label>
+                        <input
+                          id="mf-checkout-floor"
+                          type="text"
+                          placeholder="e.g. Ground / 2nd (Lift)"
+                          value={customerInfo.floorNo}
+                          onChange={(e) => setCustomerInfo({ ...customerInfo, floorNo: e.target.value })}
+                          className="mf-checkout-input"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="mf-checkout-address"
+                        style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '6px', color: '#241E18' }}
+                      >
+                        {fulfillmentMode === 'pickup' ? 'Pickup Notes' : 'Street, Apartment & Area'}{' '}
+                        {fulfillmentMode === 'delivery' && (
+                          <span style={{ fontWeight: 500, color: '#246B3B' }}>
+                            (PIN {savedPin || 'pending'} verified)
+                          </span>
+                        )}{' '}
+                        {fulfillmentMode === 'delivery' && <span style={{ color: '#B91C1C' }}>*</span>}
+                      </label>
+                      <textarea
+                        id="mf-checkout-address"
+                        rows="2"
+                        placeholder={
+                          fulfillmentMode === 'pickup'
+                            ? 'Optional arrival time or notes'
+                            : 'Arcot Rd, Virugambakkam, Chennai'
+                        }
+                        value={customerInfo.address}
+                        onChange={(e) => {
+                          setCustomerInfo({ ...customerInfo, address: e.target.value });
+                          if (checkoutErrors.address) setCheckoutErrors((p) => ({ ...p, address: '' }));
+                        }}
+                        className={`mf-checkout-textarea ${checkoutErrors.address ? 'mf-checkout-error' : ''}`}
+                        style={{ resize: 'vertical', minHeight: '64px' }}
+                      />
+                      {pinMismatch && (
+                        <span style={{ display: 'block', marginTop: '4px', color: '#9B7342', fontSize: '0.78rem', fontWeight: 600 }}>
+                          Note: Address PIN ({addressPinMatch[1]}) differs from checked PIN ({checkedPincode}). Quote uses {savedPin}.
                         </span>
-                      )}{' '}
-                      {fulfillmentMode === 'delivery' && <span style={{ color: '#B91C1C' }}>*</span>}
-                    </label>
-                    <textarea
-                      id="mf-checkout-address"
-                      rows="3"
-                      required={fulfillmentMode === 'delivery'}
-                      value={customerInfo.address}
-                      onChange={(e) => {
-                        setCustomerInfo({ ...customerInfo, address: e.target.value });
-                        if (checkoutErrors.address) setCheckoutErrors((p) => ({ ...p, address: '' }));
-                      }}
-                      className={`mf-checkout-textarea ${checkoutErrors.address ? 'mf-checkout-error' : ''}`}
-                      style={{ resize: 'vertical', minHeight: '78px' }}
-                    />
-                    {pinMismatch && (
-                      <span style={{ display: 'block', marginTop: '4px', color: '#9B7342', fontSize: '0.78rem', fontWeight: 600 }}>
-                        Note: Address PIN ({addressPinMatch[1]}) differs from checked PIN ({checkedPincode}). Quote uses {savedPin}.
-                      </span>
-                    )}
-                    {checkoutErrors.address && (
-                      <span style={{ display: 'block', marginTop: '4px', color: '#B91C1C', fontSize: '0.78rem' }}>
-                        {checkoutErrors.address}
-                      </span>
-                    )}
+                      )}
+                      {checkoutErrors.address && (
+                        <span style={{ display: 'block', marginTop: '4px', color: '#B91C1C', fontSize: '0.78rem' }}>
+                          {checkoutErrors.address}
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <DeliveryChecker
