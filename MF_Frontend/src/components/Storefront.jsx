@@ -225,25 +225,36 @@ const validatePhoneWithCountry = (dialCode, rawPhone) => {
   return '';
 };
 
-const validateAddress = (rawAddress) => {
+const validateAddress = (rawAddress, { fulfillment = 'delivery', verifiedPin = '' } = {}) => {
   const cleaned = String(rawAddress || '').trim().replace(/\s+/g, ' ');
-  if (!cleaned) return 'Delivery address is required.';
-  if (cleaned.length < 15) return 'Please enter a complete address (door/house no., street, area, city, and postal code).';
-  const words = cleaned.split(/[\s,.-]+/).filter(Boolean);
-  if (words.length < 3 || !/[a-zA-Z]{2,}/.test(cleaned) || !/\d/.test(cleaned)) {
-    return 'Include house/plot number, street, area, and city/PIN code.';
+  if (fulfillment === 'pickup') {
+    if (!cleaned) return '';
+    return cleaned.length < 3 ? 'Enter brief pickup notes or leave blank.' : '';
+  }
+  if (!cleaned && !/^[1-9]\d{5}$/.test(verifiedPin)) {
+    return 'Delivery address is required.';
+  }
+  const effective = /^[1-9]\d{5}$/.test(verifiedPin) && !/\b[1-9]\d{5}\b/.test(cleaned)
+    ? `${cleaned} ${verifiedPin}`.trim()
+    : cleaned;
+  if (effective.length < 15) {
+    return 'Please enter street, door/house no., and area details.';
+  }
+  const words = effective.split(/[\s,.-]+/).filter(Boolean);
+  if (words.length < 3 || !/[a-zA-Z]{2,}/.test(effective) || !/\d/.test(effective)) {
+    return 'Include house/plot number, street, and area.';
   }
   return '';
 };
 
-const validateCheckoutForm = (info, dialCode) => {
+const validateCheckoutForm = (info, dialCode, addressOpts) => {
   const errors = {};
   if (!info.name?.trim() || info.name.trim().length < 2 || !/[a-zA-Z]{2,}/.test(info.name.trim())) {
     errors.name = 'Please enter a valid customer name.';
   }
   const phoneErr = validatePhoneWithCountry(dialCode, info.phone);
   if (phoneErr) errors.phone = phoneErr;
-  const addrErr = validateAddress(info.address);
+  const addrErr = validateAddress(info.address, addressOpts);
   if (addrErr) errors.address = addrErr;
   return errors;
 };
@@ -331,6 +342,19 @@ export default function Storefront() {
   const [countryCode, setCountryCode] = useState('+91');
   const [customerInfo, setCustomerInfo] = useState({ name: '', phone: '', address: '' });
   const [checkoutErrors, setCheckoutErrors] = useState({});
+
+  // Auto-seed the verified PIN once when opening checkout in delivery mode if address has no PIN yet.
+  useEffect(() => {
+    if (!isCheckoutOpen || fulfillmentMode !== 'delivery' || !checkedPincode) return;
+    setCustomerInfo((prev) => {
+      if (/\b[1-9]\d{5}\b/.test(prev.address || '')) return prev;
+      const trimmed = (prev.address || '').trim();
+      return {
+        ...prev,
+        address: trimmed ? `${trimmed} - ${checkedPincode}` : `PIN: ${checkedPincode}`,
+      };
+    });
+  }, [isCheckoutOpen, fulfillmentMode, checkedPincode]);
 
   useEffect(() => {
     savePersistedCart(cart);
@@ -637,6 +661,11 @@ export default function Storefront() {
   const savedPin = addressPinMatch?.[1] || checkedPincode || '';
   const hasValidPincode = /^[1-9]\d{5}$/.test(savedPin);
   const isPinRequiredForCheckout = fulfillmentMode === 'delivery' && !hasValidPincode;
+  const pinMismatch =
+    fulfillmentMode === 'delivery' &&
+    Boolean(addressPinMatch?.[1]) &&
+    Boolean(checkedPincode) &&
+    addressPinMatch[1] !== checkedPincode;
 
   const activeQuote =
     deliveryQuote ||
@@ -705,15 +734,23 @@ export default function Storefront() {
       );
       return;
     }
-    const errors = validateCheckoutForm(customerInfo, countryCode);
+    const errors = validateCheckoutForm(customerInfo, countryCode, {
+      fulfillment: fulfillmentMode,
+      verifiedPin: savedPin,
+    });
     setCheckoutErrors(errors);
     if (Object.keys(errors).length > 0) return;
     const { e164 } = buildE164Phone(countryCode, customerInfo.phone);
+    const cleanedAddress = customerInfo.address.trim().replace(/\s+/g, ' ');
+    const finalAddress =
+      fulfillmentMode === 'delivery' && savedPin && !/\b[1-9]\d{5}\b/.test(cleanedAddress)
+        ? `${cleanedAddress} - ${savedPin}`
+        : cleanedAddress;
     handleRazorpayPayment({
       ...customerInfo,
       name: customerInfo.name.trim(),
       phone: e164,
-      address: customerInfo.address.trim().replace(/\s+/g, ' '),
+      address: finalAddress,
     });
   };
 
@@ -1666,12 +1703,18 @@ export default function Storefront() {
                       htmlFor="mf-checkout-address"
                       style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '6px', color: '#241E18' }}
                     >
-                      Delivery Address (include 6-digit PIN) <span style={{ color: '#B91C1C' }}>*</span>
+                      {fulfillmentMode === 'pickup' ? 'Contact / Pickup Notes' : 'Street, Door No. & Area'}{' '}
+                      {fulfillmentMode === 'delivery' && (
+                        <span style={{ fontWeight: 500, color: '#246B3B' }}>
+                          (PIN {savedPin || 'pending'} verified)
+                        </span>
+                      )}{' '}
+                      {fulfillmentMode === 'delivery' && <span style={{ color: '#B91C1C' }}>*</span>}
                     </label>
                     <textarea
                       id="mf-checkout-address"
                       rows="3"
-                      required
+                      required={fulfillmentMode === 'delivery'}
                       value={customerInfo.address}
                       onChange={(e) => {
                         setCustomerInfo({ ...customerInfo, address: e.target.value });
@@ -1680,6 +1723,11 @@ export default function Storefront() {
                       className={`mf-checkout-textarea ${checkoutErrors.address ? 'mf-checkout-error' : ''}`}
                       style={{ resize: 'vertical', minHeight: '78px' }}
                     />
+                    {pinMismatch && (
+                      <span style={{ display: 'block', marginTop: '4px', color: '#9B7342', fontSize: '0.78rem', fontWeight: 600 }}>
+                        Note: Address PIN ({addressPinMatch[1]}) differs from checked PIN ({checkedPincode}). Quote uses {savedPin}.
+                      </span>
+                    )}
                     {checkoutErrors.address && (
                       <span style={{ display: 'block', marginTop: '4px', color: '#B91C1C', fontSize: '0.78rem' }}>
                         {checkoutErrors.address}
