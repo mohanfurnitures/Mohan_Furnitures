@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import API from '../api/axios';
+import API, { API_BASE_URL } from '../api/axios';
 import logoImg from '../assets/MohanFurnituresLogoV2.png';
 
 export default function AdminDashboard({ onSwitchToStore }) {
@@ -215,7 +215,7 @@ export default function AdminDashboard({ onSwitchToStore }) {
                       <td style={{ padding: '8px' }}>
                         <div style={{ width: '45px', height: '45px', background: '#F7F8F6', borderRadius: '4px', overflow: 'hidden', border: '1px solid #E5E2D9', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                           {p.image_url ? (
-                            <img src={`http://127.0.0.1:8000${p.image_url}`} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+                            <img src={`${API_BASE_URL}${p.image_url}`} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
                           ) : '-'}
                         </div>
                       </td>
