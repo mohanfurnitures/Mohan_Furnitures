@@ -44,10 +44,17 @@ jobs:
           VITE_API_URL: ${{ env.API_URL }}
         run: npm --prefix "$APP_DIR" run build
 
+      - name: Build admin
+        env:
+          VITE_API_BASE_URL: ${{ env.API_URL }}
+          VITE_API_URL: ${{ env.API_URL }}
+          VITE_ADMIN_ONLY: "true"
+        run: npm --prefix "$APP_DIR" run build -- --outDir dist-admin
+
       - name: Guard against loopback API targets
         run: |
           shopt -s nullglob
-          js_files=("$APP_DIR"/dist/assets/*.js)
+          js_files=("$APP_DIR"/dist/assets/*.js "$APP_DIR"/dist-admin/assets/*.js)
           if [ ${#js_files[@]} -eq 0 ]; then
             echo "No built JS assets found in $APP_DIR/dist/assets"
             exit 1
@@ -67,7 +74,7 @@ jobs:
       - name: Sync S3 buckets
         run: |
           aws s3 sync "$APP_DIR/dist/" "s3://${STOREFRONT_BUCKET}/" --delete
-          aws s3 sync "$APP_DIR/dist/" "s3://${ADMIN_BUCKET}/" --delete
+          aws s3 sync "$APP_DIR/dist-admin/" "s3://${ADMIN_BUCKET}/" --delete
 
       - name: Invalidate CloudFront distributions
         run: |
