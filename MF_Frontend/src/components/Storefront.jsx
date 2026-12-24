@@ -10,15 +10,16 @@ import logoImg from '../assets/MohanFurnituresLogoV2.png';
 import poojaMandirImg from '../assets/poojaMandirCategory.jpg';
 import ccLogoImg from '../assets/C&C_Logo.jpeg';
 import ProductViewer from './ProductViewer';
-import { API_BASE_URL } from '../api/axios';
 import '../styles/storefront/design-tokens.css';
 import './Storefront.css';
 
-const API_ORIGIN = API_BASE_URL;
+const rawApiEnv = String(import.meta.env?.VITE_API_URL || '').trim();
+const extractedUrl =
+  rawApiEnv.match(/https?:\/\/[^\s\])]+/i)?.[0] || 'https://api.mohanfurnitures.in';
+const API_ORIGIN = extractedUrl.replace(/\/+$/, '');
 
 const WHATSAPP_NUMBER = '919080983581';
 const CART_STORAGE_KEY = 'mf_cart';
-const REVIEW_CACHE_KEY = 'mf_google_reviews_cache_v1';
 
 const GST_RATE = 18;
 const formatINR = (value) =>
@@ -77,44 +78,6 @@ const SHOWROOM_INFO = {
   mapsUrl: 'https://maps.app.goo.gl/h6Ye2MLXRSxRuDgX8',
 };
 
-const CURATED_GOOGLE_REVIEWS = [
-  {
-    id: 'rev-1',
-    authorName: 'Karthik Subramanian',
-    rating: 5,
-    relativeTime: '2 months ago',
-    text: 'Solid teak wood quality and very clean finishing. Our pooja mandir from the Virugambakkam showroom looks timeless.',
-    authorUri: SHOWROOM_INFO.mapsUrl,
-  },
-  {
-    id: 'rev-2',
-    authorName: 'Meenakshi Sundaram',
-    rating: 5,
-    relativeTime: '3 months ago',
-    text: 'Helpful showroom staff and transparent pricing. Delivery to our home in Chennai was handled carefully.',
-    authorUri: SHOWROOM_INFO.mapsUrl,
-  },
-  {
-    id: 'rev-3',
-    authorName: 'Ramesh Natarajan',
-    rating: 4,
-    relativeTime: '5 months ago',
-    text: 'Wide collection of traditional and modern furniture under one roof. Worth visiting before finalizing.',
-    authorUri: SHOWROOM_INFO.mapsUrl,
-  },
-];
-
-const loadCachedGoogleReviews = () => {
-  if (typeof window === 'undefined') return CURATED_GOOGLE_REVIEWS;
-  try {
-    const raw = localStorage.getItem(REVIEW_CACHE_KEY);
-    if (!raw) return CURATED_GOOGLE_REVIEWS;
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-  } catch {}
-  return CURATED_GOOGLE_REVIEWS;
-};
-
 const VISUAL_CATEGORIES = [
   { label: 'All Furniture', filterValue: 'All', image: 'https://images.unsplash.com/photo-1618220179428-22790b461013?auto=format&fit=crop&w=600&q=80' },
   { label: 'Pooja Mandirs', filterValue: 'Pooja Mandir', image: poojaMandirImg },
@@ -142,7 +105,7 @@ const resolveStoreImage = (imageUrl) => {
   if (!image) return PLACEHOLDER_IMG;
   if (image.startsWith('data:image/')) return image;
   if (/^\/(src\/)?assets\/[^?]+/i.test(image)) return image;
-  if (/^\/static\/(zoho_items|uploads)\/[^/]+$/i.test(image)) return `${API_ORIGIN}${image}`;
+  if (/^\/static\/zoho_items\/[^/]+$/i.test(image)) return `${API_ORIGIN}${image}`;
   try {
     const parsed = new URL(image);
     if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return parsed.toString();
@@ -332,12 +295,12 @@ export default function Storefront() {
   const [activeSlide, setActiveSlide] = useState(0);
   const [wishlist, setWishlist] = useState([]);
 
-  const [googleReviews, setGoogleReviews] = useState(() => loadCachedGoogleReviews());
-  const [reviewsLoading, setReviewsLoading] = useState(false);
+  const [googleReviews, setGoogleReviews] = useState([]);
+  const [reviewsLoading, setReviewsLoading] = useState(true);
   const [reviewSlideIndex, setReviewSlideIndex] = useState(0);
   const [isReviewPaused, setIsReviewPaused] = useState(false);
   const [reviewSummary, setReviewSummary] = useState({
-    rating: 4.5,
+    rating: null,
     count: 0,
     uri: SHOWROOM_INFO.mapsUrl,
   });
@@ -417,6 +380,7 @@ export default function Storefront() {
 
   useEffect(() => {
     let active = true;
+    setReviewsLoading(true);
     API.get('/api/google-reviews', { params: { min_rating: 1 } })
       .then((res) => {
         if (!active) return;
@@ -424,21 +388,16 @@ export default function Storefront() {
         const actual = Array.isArray(data.reviews)
           ? data.reviews.filter((r) => String(r?.text || '').trim())
           : [];
-        if (actual.length > 0) {
-          setGoogleReviews(actual);
-          try {
-            localStorage.setItem(REVIEW_CACHE_KEY, JSON.stringify(actual));
-          } catch {}
-        }
+        setGoogleReviews(actual);
         setReviewSummary({
-          rating: data.rating ?? 4.5,
+          rating: data.rating ?? null,
           count: data.userRatingCount ?? actual.length,
           uri: data.googleMapsUri || SHOWROOM_INFO.mapsUrl,
         });
       })
       .catch(() => {
         if (!active) return;
-        setGoogleReviews((prev) => (prev.length > 0 ? prev : CURATED_GOOGLE_REVIEWS));
+        setGoogleReviews([]);
       })
       .finally(() => {
         if (active) setReviewsLoading(false);
@@ -456,21 +415,17 @@ export default function Storefront() {
     return () => clearInterval(timer);
   }, [googleReviews.length, isReviewPaused]);
 
-  // Open a shared ?product= link only once. The id is captured on first render,
-  // because the URL-sync effect below clears it before products have loaded.
-  const deepLinkIdRef = useRef(
-    typeof window === 'undefined'
-      ? null
-      : new URLSearchParams(window.location.search).get('product')
-  );
-
   useEffect(() => {
-    const sharedProductId = deepLinkIdRef.current;
-    if (!sharedProductId || !Array.isArray(products) || products.length === 0) return;
-    deepLinkIdRef.current = null;
-    const matched = products.find((item) => String(item?.id) === String(sharedProductId));
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const sharedProductId = params.get('product');
+    if (!sharedProductId) return;
+    if (selectedProduct && String(selectedProduct.id) === String(sharedProductId)) return;
+    const matched = (Array.isArray(products) ? products : []).find(
+      (item) => String(item?.id) === String(sharedProductId)
+    );
     if (matched) setSelectedProduct(matched);
-  }, [products]);
+  }, [products, selectedProduct]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -1979,29 +1934,15 @@ export default function Storefront() {
           <div className="mf-footer-col mf-footer-reviews">
             <h3 className="mf-footer-heading">Customer Feedback</h3>
             <div className="mf-footer-review-list">
-              {(googleReviews.length > 0 ? googleReviews : CURATED_GOOGLE_REVIEWS)
-                .slice(0, 3)
-                .map((item, reviewIdx) => (
-                  <div key={`${item.authorName || 'fb'}-${reviewIdx}`} className="mf-footer-review-item">
-                    <p className="mf-footer-quote">"{item.text}"</p>
-                    <span className="mf-footer-author">
-                      <span className="mf-footer-stars">
-                        {'\u2605'.repeat(Math.min(5, Math.max(1, Number(item.rating || 5))))}
-                      </span>{' '}
-                      · {item.authorName || 'Google Customer'}
-                    </span>
-                  </div>
-                ))}
+              {googleReviews.slice(0, 3).map((item, reviewIdx) => (
+                <div key={`${item.authorName || 'fb'}-${reviewIdx}`} className="mf-footer-review-item">
+                  <p className="mf-footer-quote">"{item.text}"</p>
+                  <span className="mf-footer-author">
+                    <span className="mf-footer-stars">{'\u2605'.repeat(Math.min(5, Math.max(1, Number(item.rating || 5))))}</span> · {item.authorName || 'Google Customer'}
+                  </span>
+                </div>
+              ))}
             </div>
-            <a
-              href={mapsLinkUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mf-footer-link"
-              style={{ marginTop: '10px', display: 'inline-block' }}
-            >
-              Read or leave a review on Google Maps →
-            </a>
           </div>
         </div>
       </footer>
