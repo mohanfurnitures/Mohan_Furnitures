@@ -114,45 +114,32 @@ export default function ProductViewer({
   const activeSlide = viewState.activeSlide;
   const [linkCopied, setLinkCopied] = useState(false);
 
-  const buildProductShareUrl = () => {
-    if (typeof window === 'undefined') return '';
-    const url = new URL(window.location.href);
-    url.searchParams.set('product', String(product?.id ?? ''));
-    return url.toString();
-  };
+  const [shareOpen, setShareOpen] = useState(false);
 
-  const handleShareProduct = async () => {
-    const shareUrl = buildProductShareUrl();
-    if (!shareUrl) return;
-    const shareTitle = `${product?.name || 'Product'} - Mohan Furnitures`;
-    const shareText = `Check out ${product?.name || 'this furniture piece'} at Mohan Furnitures.`;
+  // Clean link to this product only (no other query parameters).
+  const shareUrl =
+    typeof window === 'undefined'
+      ? ''
+      : `${window.location.origin}${window.location.pathname}?product=${encodeURIComponent(product?.id ?? '')}`;
+  const shareName = product?.title || product?.name || 'this furniture piece';
+  const shareText = `Check out ${shareName} at Mohan Furnitures: ${shareUrl}`;
+  const shareTargets = [
+    { label: 'WhatsApp', href: `https://wa.me/?text=${encodeURIComponent(shareText)}` },
+    // "?&body=" is read by both Android and iOS messaging apps.
+    { label: 'SMS', href: `sms:?&body=${encodeURIComponent(shareText)}` },
+    {
+      label: 'Gmail',
+      href: `https://mail.google.com/mail/?view=cm&fs=1&su=${encodeURIComponent(`${shareName} - Mohan Furnitures`)}&body=${encodeURIComponent(shareText)}`,
+    },
+  ];
 
-    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-      try {
-        await navigator.share({ title: shareTitle, text: shareText, url: shareUrl });
-        setLinkCopied(true);
-        window.setTimeout(() => setLinkCopied(false), 2500);
-        return;
-      } catch (err) {
-        if (err?.name === 'AbortError') return;
-      }
-    }
-
+  const handleCopyLink = async () => {
     try {
-      if (navigator?.clipboard?.writeText) {
-        await navigator.clipboard.writeText(shareUrl);
-      } else {
-        const input = document.createElement('input');
-        input.value = shareUrl;
-        document.body.appendChild(input);
-        input.select();
-        document.execCommand('copy');
-        document.body.removeChild(input);
-      }
+      await navigator.clipboard.writeText(shareUrl);
       setLinkCopied(true);
       window.setTimeout(() => setLinkCopied(false), 2500);
     } catch {
-      // Clipboard permission denied; leave gracefully.
+      window.prompt('Copy this product link:', shareUrl);
     }
   };
   const mediaTab = viewState.mediaTab;
@@ -868,20 +855,43 @@ export default function ProductViewer({
               <button
                 type="button"
                 className="finish-pill"
-                style={{
-                  width: '100%',
-                  fontWeight: 600,
-                  whiteSpace: 'nowrap',
-                  fontSize: '0.82rem',
-                  padding: '9px 10px',
-                  borderColor: linkCopied ? '#2b6e3e' : undefined,
-                  color: linkCopied ? '#2b6e3e' : undefined,
-                }}
-                onClick={handleShareProduct}
+                style={{ width: '100%', fontWeight: 600, whiteSpace: 'nowrap', fontSize: '0.82rem', padding: '9px 10px' }}
+                aria-expanded={shareOpen}
+                onClick={() => setShareOpen((open) => !open)}
               >
-                {linkCopied ? '✓ Link Copied' : '🔗 Share Link'}
+                🔗 Share
               </button>
             </div>
+
+            {shareOpen && (
+              <div style={{ marginTop: '10px' }}>
+                <input
+                  type="text"
+                  readOnly
+                  value={shareUrl}
+                  aria-label="Product link"
+                  onFocus={(e) => e.target.select()}
+                  style={{ width: '100%', boxSizing: 'border-box', padding: '8px', fontSize: '0.8rem' }}
+                />
+                <div className="finish-pills" style={{ marginTop: '8px' }}>
+                  {shareTargets.map((target) => (
+                    <a
+                      key={target.label}
+                      className="finish-pill"
+                      href={target.href}
+                      target={target.label === 'SMS' ? undefined : '_blank'}
+                      rel="noopener noreferrer"
+                      style={{ textDecoration: 'none' }}
+                    >
+                      {target.label}
+                    </a>
+                  ))}
+                  <button type="button" className="finish-pill" onClick={handleCopyLink}>
+                    {linkCopied ? '✓ Link Copied' : 'Copy link'}
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="craft-badge">
               <span>70+ years of teak craftsmanship • Virugambakkam, Chennai</span>
