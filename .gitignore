@@ -136,3 +136,4 @@ MF_Backend_Audit.zip
 # Locally cached Zoho product images
 MF_Backend/static/zoho_items/
 MF_Backend/app/static/zoho_items/**/.terraform/
+**/.terraform/
