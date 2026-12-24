@@ -1,0 +1,86 @@
+name: Deploy MF_Frontend
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "MF_Frontend/**"
+      - ".github/workflows/deploy-frontend.yml"
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  APP_DIR: MF_Frontend
+  API_URL: https://api.mohanfurnitures.in
+  AWS_REGION: ap-south-1
+  STOREFRONT_BUCKET: mohan-furnitures-storefront-mf-prod-2026
+  ADMIN_BUCKET: mohan-furnitures-admin-mf-prod-2026
+  STOREFRONT_DIST_ID: E3FAC4VJ7U61F9
+  ADMIN_DIST_ID: E1AIC7JJNHP07N
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: MF_Frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm --prefix "$APP_DIR" ci
+
+      - name: Build MF_Frontend
+        env:
+          VITE_API_BASE_URL: ${{ env.API_URL }}
+          VITE_API_URL: ${{ env.API_URL }}
+        run: npm --prefix "$APP_DIR" run build
+
+      - name: Guard against loopback API targets
+        run: |
+          shopt -s nullglob
+          js_files=("$APP_DIR"/dist/assets/*.js)
+          if [ ${#js_files[@]} -eq 0 ]; then
+            echo "No built JS assets found in $APP_DIR/dist/assets"
+            exit 1
+          fi
+          if grep -rnE '127\.0\.0\.1|localhost:[0-9]+' "${js_files[@]}"; then
+            echo "Found loopback API target in dist bundle"
+            exit 1
+          fi
+          echo "Clean: no loopback API targets in dist"
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Sync S3 buckets
+        run: |
+          aws s3 sync "$APP_DIR/dist/" "s3://${STOREFRONT_BUCKET}/" --delete
+          aws s3 sync "$APP_DIR/dist/" "s3://${ADMIN_BUCKET}/" --delete
+
+      - name: Invalidate CloudFront distributions
+        run: |
+          SF_INV=$(aws cloudfront create-invalidation \
+            --distribution-id "$STOREFRONT_DIST_ID" \
+            --paths "/*" \
+            --query "Invalidation.Id" \
+            --output text)
+          ADM_INV=$(aws cloudfront create-invalidation \
+            --distribution-id "$ADMIN_DIST_ID" \
+            --paths "/*" \
+            --query "Invalidation.Id" \
+            --output text)
+          echo "Storefront invalidation: $SF_INV | Admin invalidation: $ADM_INV"
+          aws cloudfront wait invalidation-completed --distribution-id "$STOREFRONT_DIST_ID" --id "$SF_INV"
+          aws cloudfront wait invalidation-completed --distribution-id "$ADMIN_DIST_ID" --id "$ADM_INV"
