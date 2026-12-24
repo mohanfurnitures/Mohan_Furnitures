@@ -1,6 +1,7 @@
 resource "aws_route53_zone" "primary" {
   name = "mohanfurnitures.in"
 }
+<<<<<<< HEAD
 
 data "aws_cloudfront_distribution" "storefront" {
   id = "E3FAC4VJ7U61F9"
@@ -29,3 +30,5 @@ resource "aws_route53_record" "apex_aaaa" {
     evaluate_target_health = false
   }
 }
+=======
+>>>>>>> origin/main

@@ -11,7 +11,9 @@ from app.zoho_auth import zoho_client
 
 logger = logging.getLogger(__name__)
 
-STATIC_ZOHO_DIR = Path("app/static/zoho_items")
+# Must match the folder main.py mounts at /static (MF_Backend/static),
+# independent of the directory the process is started from.
+STATIC_ZOHO_DIR = Path(__file__).resolve().parents[1] / "static" / "zoho_items"
 
 
 def _extract_gst_rate(item: Dict[str, Any]) -> float:
@@ -91,6 +93,7 @@ async def download_zoho_item_image(zoho_item_id: str, ext: str = "jpeg") -> Opti
         return static_url
 
     token = await zoho_client.get_access_token()
+    await zoho_client._pace()  # count image calls against Zoho's rate limits
     url = f"{zoho_client.base_url}/items/{zoho_item_id}/image"
     params = {"organization_id": zoho_client.org_id}
     headers = {"Authorization": f"Zoho-oauthtoken {token}"}
@@ -216,7 +219,11 @@ async def sync_inventory_to_db(db: Session, create_missing: bool = True) -> Dict
 
         img_url: Optional[str] = None
         if norm["has_image"]:
-            img_url = await download_zoho_item_image(norm["zoho_item_id"], norm["image_ext"])
+            try:
+                img_url = await download_zoho_item_image(norm["zoho_item_id"], norm["image_ext"])
+            except httpx.HTTPError as exc:
+                # One bad image must not abort the whole sync.
+                logger.warning("Image download failed for item %s: %s", norm["zoho_item_id"], exc)
             if img_url:
                 images_downloaded_count += 1
 
@@ -236,8 +243,12 @@ async def sync_inventory_to_db(db: Session, create_missing: bool = True) -> Dict
                 product.hidden = False
                 if img_url:
                     product.image_url = img_url
-                    if not product.view_images:
-                        product.view_images = [img_url]
+                    # Replace old Zoho paths, keep manually uploaded photos.
+                    others = [
+                        u for u in (product.view_images or [])
+                        if "/static/zoho_items/" not in u
+                    ]
+                    product.view_images = [img_url, *others]
 
             if variant:
                 variant.stock_quantity = synced_stock_qty

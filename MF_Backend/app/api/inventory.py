@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.api.zoho_inventory_sync import sync_inventory_to_db
+from app.zoho_inventory_sync import sync_inventory_to_db
 from app.auth import require_permission
 from app.db import models
 from app.db.database import SessionLocal, get_db
