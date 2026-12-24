@@ -1,10 +1,9 @@
 import DeliveryChecker from './DeliveryChecker';
 import React, { useEffect, useRef, useState } from 'react';
 import './ProductViewer.css';
+import { API_BASE_URL } from '../api/axios';
 
-const STATIC_ORIGIN = (
-  import.meta.env?.VITE_API_URL || 'http://127.0.0.1:8000'
-).replace(/\/+$/, '');
+const STATIC_ORIGIN = API_BASE_URL;
 const GST_RATE = 18;
 
 const PLACEHOLDER_IMAGE =
