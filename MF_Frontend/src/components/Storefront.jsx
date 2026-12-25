@@ -12,6 +12,7 @@ import ccLogoImg from '../assets/C&C_Logo.jpeg';
 import ProductViewer from './ProductViewer';
 import '../styles/storefront/design-tokens.css';
 import './Storefront.css';
+import './Premium.css';
 
 const rawApiEnv = String(import.meta.env?.VITE_API_URL || '').trim();
 const extractedUrl =
@@ -381,7 +382,7 @@ export default function Storefront() {
   useEffect(() => {
     let active = true;
     setReviewsLoading(true);
-    API.get('/api/google-reviews', { params: { min_rating: 1 } })
+    API.get('/api/google-reviews', { params: {} })
       .then((res) => {
         if (!active) return;
         const data = res.data || {};
@@ -595,7 +596,18 @@ export default function Storefront() {
       if (!inferred) continue;
       addItem(inferred, inferred, fallbackCategoryImages[inferred.toLowerCase()] || PLACEHOLDER_IMG);
     }
-    return items;
+    return items
+      .map((item) => {
+        const key = item.filterValue.toLowerCase();
+        const count = products.filter(
+          (p) =>
+            (p.in_stock !== false || outOfStockMode !== 'hide') &&
+            (key === 'all' ||
+              (key === 'conch & chakra' ? isConchChakraProduct(p) : inferCategory(p).toLowerCase() === key))
+        ).length;
+        return { ...item, count };
+      })
+      .filter((item) => item.count > 0);
   })();
 
   const addToCart = (productOrItem, e) => {
@@ -1017,7 +1029,7 @@ export default function Storefront() {
           <h1 className="hero-title">Beautiful Furniture. Timeless Trust.</h1>
           <p className="hero-subtitle">Curated solid wood living, dining & pooja collections crafted in Chennai.</p>
         </div>
-        <div className="hero-dots" role="tablist" aria-label="Hero slides">
+        <div className="hero-dots" role="group" aria-label="Hero slides">
           {HERO_SLIDES.map((slide, idx) => (
             <button
               key={slide.alt}
@@ -1048,60 +1060,35 @@ export default function Storefront() {
                 <button
                   key={item.label}
                   type="button"
-                  role="tab"
-                  aria-selected={isSelected}
+                  aria-pressed={isSelected}
                   onClick={() => setSelectedCategory(item.filterValue)}
                   className={`category-photo-card ${isSelected ? 'active' : ''}`}
                 >
                   <img src={getCategoryImage(item)} alt={item.label} onError={handleImageFallback} />
-                  <span className="category-photo-label">{item.label}</span>
+                  <span className="category-photo-label">{item.label} ({item.count})</span>
                 </button>
               );
             })}
           </div>
         </section>
 
-        <section
-          className="mf-section mf-feature-banner mf-feature-banner--warm"
-          style={{
-            display: 'block',
-            background: 'linear-gradient(135deg, #FBF6EE 0%, #F1E4CF 100%)',
-            border: '1px solid #C8A474',
-            borderRadius: '14px',
-            padding: '22px 24px',
-            boxShadow: '0 8px 24px rgba(43, 33, 24, 0.07)',
-          }}
-        >
-          <div className="mf-section-header" style={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '18px', marginBottom: '14px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '20px', maxWidth: '880px', flexWrap: 'wrap' }}>
-              <div style={{ width: '215px', height: '82px', borderRadius: '12px', background: '#FBF6EE', border: '1.5px solid #B5894C', padding: '8px 14px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, overflow: 'hidden' }}>
-                <img src={ccLogoImg} alt="Conch & Chakra Official Brand Logo" style={{ width: '100%', height: '100%', objectFit: 'contain', mixBlendMode: 'multiply', filter: 'contrast(1.08)', transform: 'scale(1.24)' }} />
-              </div>
-              <div style={{ flex: '1 1 340px' }}>
-                <div style={{ display: 'inline-block', fontSize: '0.72rem', fontWeight: '700', letterSpacing: '0.07em', textTransform: 'uppercase', color: '#6B4216', background: '#E8D2B0', border: '1px solid #C6A16E', padding: '4px 11px', borderRadius: '999px', marginBottom: '8px' }}>
-                  Official Exclusive India Dealer — Available Exclusively at Mohan Furnitures
-                </div>
-                <h2 className="mf-section-title" style={{ margin: '0 0 6px 0', fontSize: '1.42rem', color: '#241910' }}>
-                  Conch & Chakra — Exclusive India Dealer
-                </h2>
-                <p style={{ margin: 0, fontSize: '0.92rem', color: '#3E3125', lineHeight: 1.58 }}>
-                  Mohan Furnitures is the <strong>sole authorized & exclusive dealer in India</strong> for{' '}
-                  <strong style={{ color: '#6B4216' }}>Conch & Chakra</strong>, crafting heirloom-grade teak wood{' '}
-                  <strong>Pooja Mandirs</strong>, <strong>Swings</strong>, <strong>Ayyappa Steps</strong>,{' '}
-                  <strong>Golu Padis</strong>, and <strong>Baby Cradles</strong>.
-                </p>
-              </div>
+        <section className="mf-section cc-banner" aria-labelledby="cc-title">
+          <div className="cc-hero">
+            <div className="cc-mark">
+              <img src={ccLogoImg} alt="Conch & Chakra logo" />
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setSearchQuery('');
-                setSelectedCategory('Conch & Chakra');
-              }}
-              style={{ background: '#6B4216', color: '#FFFDF9', border: '1px solid #53320F', padding: '10px 18px', borderRadius: '9px', fontSize: '0.84rem', fontWeight: '600', cursor: 'pointer', whiteSpace: 'nowrap' }}
-            >
-              Explore All Conch & Chakra ({allConchChakraProducts.length})
-            </button>
+            <div className="cc-copy">
+              <p className="cc-eyebrow">Exclusive India Dealer</p>
+              <h2 id="cc-title" className="cc-title">Conch &amp; Chakra</h2>
+              <p className="cc-text">
+                Heirloom-grade teak Pooja Mandirs, Swings, Ayyappa Steps, Golu Padis and Baby Cradles,
+                available in India only at Mohan Furnitures.
+              </p>
+              <button type="button" className="cc-button"
+                onClick={() => { setSearchQuery(''); setSelectedCategory('Conch & Chakra'); }}>
+                Explore the collection ({allConchChakraProducts.length})
+              </button>
+            </div>
           </div>
           {!loading && !catalogError && selectedCategory === 'All' && conchChakraProducts.length > 0 && (
             <div className="mf-product-grid" style={{ marginTop: '16px' }}>
@@ -1142,6 +1129,10 @@ export default function Storefront() {
               </section>
             ) : (
               <>
+                <section className="mf-section">
+                  <div className="mf-section-header"><h2 className="mf-section-title">All Furniture ({filteredProducts.length})</h2></div>
+                  <div className="mf-product-grid">{filteredProducts.map(renderProductCard)}</div>
+                </section>
                 <section ref={dealsRef} className="mf-section">
                   <div className="mf-section-header"><h2 className="mf-section-title">Today's Best Deals</h2></div>
                   <div className="mf-product-grid">{bestDealsProducts.map(renderProductCard)}</div>
@@ -1192,7 +1183,7 @@ export default function Storefront() {
               onMouseLeave={() => setIsReviewPaused(false)}
             >
               <div className="mf-section-header" style={{ flexWrap: 'wrap', gap: '10px' }}>
-                <h2 className="mf-section-title">Customer Reviews</h2>
+                <h2 className="mf-section-title">Selected Google Reviews</h2>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                   {googleReviews.length > 1 && (
                     <div style={{ display: 'flex', gap: '6px' }}>
@@ -1931,7 +1922,7 @@ export default function Storefront() {
             </a>
           </div>
 
-          <div className="mf-footer-col mf-footer-reviews">
+          <div className="mf-footer-col mf-footer-reviews" hidden={googleReviews.length === 0}>
             <h3 className="mf-footer-heading">Customer Feedback</h3>
             <div className="mf-footer-review-list">
               {googleReviews.slice(0, 3).map((item, reviewIdx) => (
@@ -1945,6 +1936,9 @@ export default function Storefront() {
             </div>
           </div>
         </div>
+        <p className="mf-footer-legal">
+          <a href="/privacy.html" className="mf-footer-link">Privacy Policy</a>
+        </p>
       </footer>
     </div>
   );

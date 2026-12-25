@@ -692,3 +692,16 @@
     white-space: nowrap;
   }
 }
+/* Auth extras and user management */
+.admin-show-password { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+.original-admin-form .admin-show-password input { width: 18px; height: 18px; margin: 0; }
+.admin-link-btn { background: none; border: 0; padding: 10px; min-height: 44px; color: #6B4216; text-decoration: underline; cursor: pointer; }
+.admin-users { margin: 12px 24px; padding: 12px 16px; border: 1px solid #E2D8C3; border-radius: 10px; background: #FFFDF7; color: #241E18; }
+.admin-users summary { cursor: pointer; font-weight: 700; min-height: 32px; }
+.admin-users form { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin: 10px 0; }
+.admin-users :is(input, select, button) { min-height: 44px; padding: 8px 10px; border: 1px solid #C8BC9F; border-radius: 8px; font-size: 16px; }
+.admin-users li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; list-style: none; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .admin-catalog-header, .admin-header-actions { flex-direction: column; align-items: stretch; }
+  .admin-users { margin: 12px; }
+}

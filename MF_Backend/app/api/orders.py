@@ -591,7 +591,7 @@ def verify_and_fulfill_payment(
 @router.get("/")
 def get_all_orders(
     db: Session = Depends(get_db),
-    admin: str = Depends(require_admin_auth),
+    admin: models.AdminUser = Depends(require_permission("orders:manage")),
 ):
     orders = db.query(models.Order).order_by(models.Order.created_at.desc()).all()
     return [
