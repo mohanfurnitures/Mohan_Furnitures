@@ -5,7 +5,7 @@ const Storefront = lazy(() => import('./components/Storefront'));
 const ADMIN_ONLY = import.meta.env.VITE_ADMIN_ONLY === 'true';
 
 function getIsAdminHash() {
-  return ADMIN_ONLY || window.location.hash === '#admin';
+  return ADMIN_ONLY || window.location.hash.startsWith('#admin');
 }
 
 class ErrorBoundary extends React.Component {
@@ -48,7 +48,7 @@ export default function App() {
 
   useEffect(() => {
     const handleHashChange = () => {
-      if (ADMIN_ONLY && window.location.hash !== '#admin') {
+      if (ADMIN_ONLY && !window.location.hash.startsWith('#admin')) {
         window.location.replace('#admin');
         setIsAdminRoute(true);
         return;

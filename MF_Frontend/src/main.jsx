@@ -5,7 +5,7 @@ import App from './App.jsx';
 
 const ADMIN_ONLY = import.meta.env.VITE_ADMIN_ONLY === 'true';
 
-if (ADMIN_ONLY && window.location.hash !== '#admin') {
+if (ADMIN_ONLY && !window.location.hash.startsWith('#admin')) {
   window.location.replace('#admin');
 }
 

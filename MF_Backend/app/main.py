@@ -711,3 +711,5 @@ def delete_product(
     return {"message": "Product deleted successfully"}
 from app.api.auth_recovery import router as auth_recovery_router
 app.include_router(auth_recovery_router)
+from app.api.admin_users import router as admin_users_router
+app.include_router(admin_users_router)

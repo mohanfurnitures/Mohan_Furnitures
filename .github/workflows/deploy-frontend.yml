@@ -1,12 +1,13 @@
 name: Deploy MF_Frontend
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "MF_Frontend/**"
-      - ".github/workflows/deploy-frontend.yml"
   workflow_dispatch:
+    inputs:
+      target:
+        description: "What to deploy"
+        type: choice
+        options: [both, storefront, admin]
+        default: both
 
 permissions:
   id-token: write
@@ -23,6 +24,7 @@ env:
 
 jobs:
   build-and-deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -72,9 +74,11 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Sync S3 buckets
+        env:
+          TARGET: ${{ inputs.target }}
         run: |
-          aws s3 sync "$APP_DIR/dist/" "s3://${STOREFRONT_BUCKET}/" --delete
-          aws s3 sync "$APP_DIR/dist-admin/" "s3://${ADMIN_BUCKET}/" --delete
+          if [ "$TARGET" != "admin" ]; then aws s3 sync "$APP_DIR/dist/" "s3://${STOREFRONT_BUCKET}/" --delete; fi
+          if [ "$TARGET" != "storefront" ]; then aws s3 sync "$APP_DIR/dist-admin/" "s3://${ADMIN_BUCKET}/" --delete; fi
 
       - name: Invalidate CloudFront distributions
         run: |
