@@ -544,20 +544,17 @@ export default function Storefront() {
 
   const searchTokens = getSearchTokens(searchQuery);
   const filteredProducts = products.filter((p) => {
+    // A search looks through the whole catalogue, whatever category is selected.
     const matchesCat =
+      searchTokens.length > 0 ||
       selectedCategory === 'All' ||
       (selectedCategory === 'Conch & Chakra'
         ? isConchChakraProduct(p)
         : inferCategory(p).toLowerCase() === selectedCategory.toLowerCase());
-    const searchableTokens = new Set([
-      ...getSearchTokens(p.title),
-      ...getSearchTokens(p.name),
-      ...getSearchTokens(p.product_code),
-      ...getSearchTokens(p.sku),
-      ...getSearchTokens(p.description),
-    ]);
+    const haystack = [p.title, p.name, p.product_code, p.sku, p.category, inferCategory(p), p.material, p.description]
+      .filter(Boolean).join(' ').toLowerCase();
     const isVisibleStock = p.in_stock !== false || outOfStockMode !== 'hide';
-    const matchesSearch = searchTokens.every((token) => searchableTokens.has(token));
+    const matchesSearch = searchTokens.every((token) => haystack.includes(token.toLowerCase()));
     return isVisibleStock && matchesCat && matchesSearch;
   });
 
@@ -1008,6 +1005,11 @@ export default function Storefront() {
             placeholder="Search teak mandirs, sofa sets, SKUs..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.currentTarget.blur(); // closes the phone keyboard
+            }}
+            enterKeyHint="search"
+            aria-label="Search products"
           />
         </div>
 
@@ -1017,6 +1019,7 @@ export default function Storefront() {
         </button>
       </header>
 
+      {!searchQuery.trim() && (
       <section className="store-hero" aria-label="Featured Furniture Showcase">
         {HERO_SLIDES.map((slide, index) => (
           <img
@@ -1049,8 +1052,11 @@ export default function Storefront() {
           ))}
         </div>
       </section>
+      )}
 
       <main className="mf-main">
+        {!searchQuery.trim() && (
+        <>
         <section ref={categoryRef} className="mf-section">
           <div className="mf-section-header">
             <h2 className="mf-section-title">Shop by Category</h2>
@@ -1103,6 +1109,8 @@ export default function Storefront() {
             </div>
           )}
         </section>
+        </>
+        )}
 
         {loading ? (
           <div style={{ textAlign: 'center', padding: '56px 20px', color: 'var(--mf-muted)', fontSize: '1.05rem' }}>
@@ -1119,6 +1127,13 @@ export default function Storefront() {
           <div style={{ textAlign: 'center', padding: '56px 20px', color: 'var(--mf-muted)', fontSize: '1.05rem' }}>
             No furniture pieces match your search or filter.
           </div>
+        ) : searchQuery.trim() ? (
+          <section className="mf-section">
+            <div className="mf-section-header">
+              <h2 className="mf-section-title">Search results ({filteredProducts.length})</h2>
+            </div>
+            <div className="mf-product-grid">{filteredProducts.map(renderProductCard)}</div>
+          </section>
         ) : (
           <>
             {selectedCategory !== 'All' ? (
