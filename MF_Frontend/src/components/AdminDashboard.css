@@ -712,3 +712,6 @@
   background-color: #ffffff !important;
   color: #000000 !important;
 }
+
+/* Delivery settings use the full dashboard width */
+.erp-split-view > section:not(.portal-column) { grid-column: 1 / -1; min-width: 0; }

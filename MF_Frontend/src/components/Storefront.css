@@ -680,3 +680,11 @@ header img.brand-logo,
   -webkit-text-fill-color: #1f1710;
   -webkit-box-shadow: 0 0 0 1000px #ffffff inset;
 }
+/* Phones: keep the cart on screen and give search its own row */
+@media (max-width: 600px) {
+  .storefront-header { flex-wrap: wrap; gap: 8px; padding-left: 12px; padding-right: 12px; }
+  .storefront-brand { flex: 1 1 0; min-width: 0; }
+  .storefront-brand-meta { min-width: 0; }
+  .storefront-cart-button { order: 2; }
+  .storefront-search { order: 3; flex: 1 1 100%; max-width: none; }
+}
