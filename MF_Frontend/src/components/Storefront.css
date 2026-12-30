@@ -688,3 +688,8 @@ header img.brand-logo,
   .storefront-cart-button { order: 2; }
   .storefront-search { order: 3; flex: 1 1 100%; max-width: none; }
 }
+
+@media (max-width: 600px) {
+  .storefront-brand-eyebrow { font-size: 0.56rem; letter-spacing: 0.06em; }
+  .storefront-brand-city { font-size: 0.78rem; }
+}
