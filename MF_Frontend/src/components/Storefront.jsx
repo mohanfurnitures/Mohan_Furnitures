@@ -74,6 +74,8 @@ const SHOWROOM_INFO = {
   name: 'Mohan Furnitures',
   address: '43, Arcot Rd, beside Specsmakers, Udhayam Colony, Lambert Nagar, Virugambakkam, Chennai, Tamil Nadu 600092',
   phone: '090809 83581',
+  email: 'mohanfurnitureschennai@gmail.com',
+  instagramUrl: 'https://www.instagram.com/mohanfurnitures_/',
   hoursSummary: '10:30 AM - 8:30 PM (check Maps for daily schedule)',
   ratingText: '4.5 / 5 on Google Maps',
   mapsUrl: 'https://maps.app.goo.gl/h6Ye2MLXRSxRuDgX8',
@@ -1926,7 +1928,15 @@ export default function Storefront() {
           <div className="mf-footer-col">
             <h3 className="mf-footer-heading">{SHOWROOM_INFO.name}</h3>
             <p className="mf-footer-text">{SHOWROOM_INFO.address}</p>
-            <p className="mf-footer-text">Phone: {SHOWROOM_INFO.phone}</p>
+            <p className="mf-footer-text">
+              Phone: <a href={`tel:${SHOWROOM_INFO.phone.replace(/\s/g, '')}`} className="mf-footer-link">{SHOWROOM_INFO.phone}</a>
+            </p>
+            <p className="mf-footer-text">
+              Email: <a href={`mailto:${SHOWROOM_INFO.email}`} className="mf-footer-link">{SHOWROOM_INFO.email}</a>
+            </p>
+            <p className="mf-footer-text">
+              <a href={SHOWROOM_INFO.instagramUrl} target="_blank" rel="noopener noreferrer" className="mf-footer-link">Instagram @mohanfurnitures_</a>
+            </p>
             <p className="mf-footer-text">Hours: {SHOWROOM_INFO.hoursSummary}</p>
             <a href={mapsLinkUrl} target="_blank" rel="noopener noreferrer" className="mf-footer-link">
               View Showroom on Google Maps ({ratingBadgeText})

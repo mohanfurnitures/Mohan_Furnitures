@@ -705,3 +705,10 @@
   .admin-catalog-header, .admin-header-actions { flex-direction: column; align-items: stretch; }
   .admin-users { margin: 12px; }
 }
+
+/* Admin fields: always white with black text */
+.admin-catalog-shell :is(input:not([type="checkbox"], [type="radio"], [type="file"]), select, textarea),
+.admin-login-shell :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+  background-color: #ffffff !important;
+  color: #000000 !important;
+}

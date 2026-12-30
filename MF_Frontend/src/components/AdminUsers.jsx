@@ -30,10 +30,17 @@ export default function AdminUsers({ token, apiBase }) {
         setMe(u);
         return u.roles.includes('super_admin') ? call('users').then(setUsers) : null;
       })
-      .catch(() => setMe(null));
+      .catch((err) => setMessage(`Could not load admin users: ${err.message}`));
   }, [call]);
 
-  if (!me?.roles.includes('super_admin')) return null;
+  if (!me) return message ? <p className="admin-users" role="alert">{message}</p> : null;
+  if (!me.roles.includes('super_admin')) {
+    return (
+      <p className="admin-users">
+        Signed in as {me.username}. Only a super admin can create users.
+      </p>
+    );
+  }
 
   const run = async (action, done) => {
     setMessage('');
@@ -52,8 +59,8 @@ export default function AdminUsers({ token, apiBase }) {
   );
 
   return (
-    <details className="admin-users">
-      <summary>Admin users</summary>
+    <details className="admin-users" open>
+      <summary>Create user / manage admin users</summary>
       <form onSubmit={(e) => {
         e.preventDefault();
         run(async () => { await call('users', 'POST', form); setForm(EMPTY); }, 'User created.');
