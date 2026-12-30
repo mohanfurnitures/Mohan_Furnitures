@@ -442,7 +442,7 @@ export default function AdminDashboard({
       deduped.map((imgPath, idx) => ({
         id: `existing-${product.id}-${idx}`,
         type: 'existing',
-        url: imgPath.startsWith('http') ? imgPath : `${API_BASE}${imgPath}`,
+        url: imgPath.startsWith('http') ? imgPath : `${API_BASE}/${imgPath.replace(/^\/+/, '')}`,
         serverPath: imgPath,
       })),
     );
@@ -883,7 +883,12 @@ export default function AdminDashboard({
               <div className="admin-previews-grid">
                 {imageItems.map((item, idx) => (
                   <div key={item.id} className="admin-thumb-box">
-                    <img src={item.url} alt={`Angle ${idx + 1}`} />
+                    <img
+                      src={item.url}
+                      alt={`Angle ${idx + 1}`}
+                      title={item.serverPath || ''}
+                      onError={(e) => { e.currentTarget.alt = 'File missing on server: delete and re-upload'; }}
+                    />
                     {idx === 0 && <span className="cover-badge">Cover</span>}
                     <div className="thumb-reorder-controls">
                       <button

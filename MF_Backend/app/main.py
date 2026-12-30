@@ -225,7 +225,10 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
 )
 
-app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+static_files = StaticFiles(directory=STATIC_DIR)
+# Older images were committed under app/static; search there if not found in STATIC_DIR.
+static_files.all_directories.append(os.path.join(BASE_DIR, "static"))
+app.mount("/static", static_files, name="static")
 
 app.include_router(reviews_router)
 app.include_router(variants_router)
