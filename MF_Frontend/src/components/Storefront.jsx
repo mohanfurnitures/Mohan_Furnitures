@@ -416,17 +416,22 @@ export default function Storefront() {
     return () => clearInterval(timer);
   }, [googleReviews.length, isReviewPaused]);
 
+  // Open a shared ?product= link only once. Re-reading the URL after a close reopened the viewer.
+  const sharedProductRef = useRef(
+    typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('product')
+  );
+
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    const sharedProductId = params.get('product');
+    const sharedProductId = sharedProductRef.current;
     if (!sharedProductId) return;
-    if (selectedProduct && String(selectedProduct.id) === String(sharedProductId)) return;
     const matched = (Array.isArray(products) ? products : []).find(
       (item) => String(item?.id) === String(sharedProductId)
     );
-    if (matched) setSelectedProduct(matched);
-  }, [products, selectedProduct]);
+    if (matched) {
+      sharedProductRef.current = null;
+      setSelectedProduct(matched);
+    }
+  }, [products]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -1824,6 +1829,11 @@ export default function Storefront() {
                       Enquire on WhatsApp for Checkout
                     </a>
                   ) : (
+                    <>
+                    <p style={{ fontSize: '0.8rem', margin: '8px 0' }}>
+                      By paying you agree to our <a href="/terms.html" target="_blank" rel="noreferrer">Terms</a> and{' '}
+                      <a href="/refund.html" target="_blank" rel="noreferrer">No Refund / No Return Policy</a>.
+                    </p>
                     <button
                       type="submit"
                       disabled={submittingCheckout || cart.length === 0}
@@ -1841,6 +1851,7 @@ export default function Storefront() {
                     >
                       {submittingCheckout ? 'Opening secure payment...' : `Proceed to Pay ${formattedTotalPayable}`}
                     </button>
+                    </>
                   )}
                 </div>
               </form>
@@ -1937,6 +1948,12 @@ export default function Storefront() {
           </div>
         </div>
         <p className="mf-footer-legal">
+          <a href="/pricing.html" className="mf-footer-link">Pricing</a>{' · '}
+          <a href="/about.html" className="mf-footer-link">About Us</a>{' · '}
+          <a href="/contact.html" className="mf-footer-link">Contact Us</a>{' · '}
+          <a href="/terms.html" className="mf-footer-link">Terms & Conditions</a>{' · '}
+          <a href="/refund.html" className="mf-footer-link">Cancellation & Refund Policy</a>{' · '}
+          <a href="/shipping.html" className="mf-footer-link">Shipping Policy</a>{' · '}
           <a href="/privacy.html" className="mf-footer-link">Privacy Policy</a>
         </p>
       </footer>

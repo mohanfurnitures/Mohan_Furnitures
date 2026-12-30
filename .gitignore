@@ -137,3 +137,6 @@ MF_Backend_Audit.zip
 MF_Backend/static/zoho_items/
 MF_Backend/app/static/zoho_items/**/.terraform/
 **/.terraform/
+
+# Admin uploads live only on the server
+MF_Backend/static/uploads/

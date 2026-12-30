@@ -1,6 +1,8 @@
-name: Deploy MF_Frontend
+name: Deploy
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       target:
@@ -13,6 +15,10 @@ permissions:
   id-token: write
   contents: read
 
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
 env:
   APP_DIR: MF_Frontend
   API_URL: https://api.mohanfurnitures.in
@@ -23,8 +29,26 @@ env:
   ADMIN_DIST_ID: E1AIC7JJNHP07N
 
 jobs:
+  backend:
+    # Skipped until the EC2_INSTANCE_ID repository variable is set
+    if: github.ref == 'refs/heads/main' && vars.EC2_INSTANCE_ID != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ap-south-1
+      - name: Deploy backend through SSM
+        env:
+          INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+          REPO_DIR: ${{ vars.EC2_APP_DIR }}
+          SERVICE: ${{ vars.EC2_SERVICE_NAME }}
+        run: bash scripts/deploy_backend.sh
+
   build-and-deploy:
-    if: github.ref == 'refs/heads/main'
+    needs: backend
+    if: github.ref == 'refs/heads/main' && !failure() && !cancelled()
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
