@@ -207,14 +207,11 @@ export default function DeliveryChecker({
       return extractPincode(addressPincode);
     }
   });
-  const [fulfillment, setFulfillment] = useState(controlledFulfillment || 'delivery');
+  // The parent owns the choice when it passes `fulfillment`. Keeping a second copy
+  // here made the two overwrite each other on every render (visible as jitter).
+  const [localFulfillment, setLocalFulfillment] = useState('delivery');
+  const fulfillment = controlledFulfillment || localFulfillment;
   const lastSyncedAddressPinRef = useRef(extractPincode(addressPincode));
-
-  useEffect(() => {
-    if (controlledFulfillment && controlledFulfillment !== fulfillment) {
-      setFulfillment(controlledFulfillment);
-    }
-  }, [controlledFulfillment, fulfillment]);
 
   useEffect(() => {
     const derived = extractPincode(addressPincode);
@@ -252,6 +249,15 @@ export default function DeliveryChecker({
   useEffect(() => {
     onQuoteChange?.(quote, fulfillment);
   }, [quote, fulfillment, onQuoteChange]);
+
+  // Tell the parent only when the customer actually clicks.
+  const chooseFulfillment = (mode) => {
+    setLocalFulfillment(mode);
+    onQuoteChange?.(
+      calculatePincodeDeliveryQuote({ pincode, items, orderSubtotal, fulfillment: mode, config }),
+      mode
+    );
+  };
 
   const persistPincode = (nextPin) => {
     try {
@@ -323,7 +329,7 @@ export default function DeliveryChecker({
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '10px' }}>
         <button
           type="button"
-          onClick={() => setFulfillment('delivery')}
+          onClick={() => chooseFulfillment('delivery')}
           style={{
             padding: '6px 12px',
             borderRadius: '999px',
@@ -340,7 +346,7 @@ export default function DeliveryChecker({
         {config.pickupEnabled !== false && (
           <button
             type="button"
-            onClick={() => setFulfillment('pickup')}
+            onClick={() => chooseFulfillment('pickup')}
             style={{
               padding: '6px 12px',
               borderRadius: '999px',
